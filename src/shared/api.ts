@@ -1,0 +1,46 @@
+import type { Action, Puzzle } from './puzzle';
+
+export type LeaderboardRow = { rank: number; username: string; rotations: number; seconds: number };
+
+export type MyResult = { rotations: number; seconds: number; rank: number };
+
+export type Stats = {
+  players: number; // finished today
+  top: LeaderboardRow[];
+  parCount: number; // players who matched par
+};
+
+export type InitResponse = {
+  type: 'init';
+  postId: string;
+  username: string | null;
+  day: string;
+  number: number;
+  isToday: boolean;
+  puzzle: Puzzle;
+  me: MyResult | null;
+  streak: number;
+  stats: Stats;
+};
+
+export type CompleteRequest = { day: string; actions: Action[]; seconds: number };
+
+export type CompleteResponse = {
+  type: 'complete';
+  rotations: number;
+  par: number;
+  me: MyResult | null;
+  improved: boolean;
+  streak: number;
+  stats: Stats;
+};
+
+export type ErrorResponse = { status: 'error'; message: string };
+
+/** Pack rotations + time into one sortable score (lower is better). */
+export function packScore(rotations: number, seconds: number): number {
+  return rotations * 100_000 + Math.min(99_999, Math.max(0, Math.round(seconds)));
+}
+export function unpackScore(score: number): { rotations: number; seconds: number } {
+  return { rotations: Math.floor(score / 100_000), seconds: score % 100_000 };
+}

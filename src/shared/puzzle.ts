@@ -1,0 +1,663 @@
+/**
+ * Turnstile — core puzzle engine (shared by client and server).
+ *
+ * Board: N x N cells. Walls live on the lattice lines between cells.
+ * Pivots sit on interior lattice points (cell corners). Each pivot has 1–4
+ * arms (N/E/S/W), each one full edge long, so an arm blocks one edge.
+ *
+ * Tapping a pivot rotates it 90° clockwise. If one of its arms now points
+ * at a neighbouring pivot whose own arm points back (the two walls overlap),
+ * that neighbour is shoved the opposite way, like meshing gears. The shove
+ * keeps propagating; every pivot turns at most once per tap.
+ *
+ * The player walks freely through open cells. Goal: reach the flag using
+ * as few rotations as possible. Walking is free.
+ */
+
+export const N_DIR = 1;
+export const E_DIR = 2;
+export const S_DIR = 4;
+export const W_DIR = 8;
+export const DIRS = [N_DIR, E_DIR, S_DIR, W_DIR] as const;
+
+export type Pivot = {
+  x: number; // lattice x (1..size-1)
+  y: number; // lattice y (1..size-1)
+  mask: number; // base arm mask (rotation 0)
+};
+
+export type Puzzle = {
+  version: 1;
+  day: string;
+  size: number; // cells per side
+  pivots: Pivot[];
+  rots: number[]; // starting rotation (0..3) per pivot
+  fixed: number[]; // fixed interior edge ids
+  start: number; // cell index
+  goal: number; // cell index
+  par: number; // optimal rotation count
+  difficulty: string;
+};
+
+export type Action = { t: 'r'; i: number } | { t: 'm'; c: number };
+
+/* ------------------------------------------------------------------ */
+/* Random                                                              */
+/* ------------------------------------------------------------------ */
+
+export function hashString(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Geometry                                                            */
+/* ------------------------------------------------------------------ */
+
+export function rotMask(mask: number, rot: number): number {
+  let m = mask & 15;
+  const r = ((rot % 4) + 4) % 4;
+  for (let k = 0; k < r; k++) m = ((m << 1) | (m >> 3)) & 15;
+  return m;
+}
+
+export function opposite(dir: number): number {
+  return rotMask(dir, 2);
+}
+
+export function dirDelta(dir: number): [number, number] {
+  if (dir === N_DIR) return [0, -1];
+  if (dir === E_DIR) return [1, 0];
+  if (dir === S_DIR) return [0, 1];
+  return [-1, 0];
+}
+
+/**
+ * Edge ids. Horizontal edge from lattice (x,y) to (x+1,y): y*size + x,
+ * for y in 0..size, x in 0..size-1. Vertical edge from (x,y) to (x,y+1):
+ * H_COUNT + x*size + y.
+ */
+export function hEdge(size: number, x: number, y: number): number {
+  return y * size + x;
+}
+export function vEdge(size: number, x: number, y: number): number {
+  return (size + 1) * size + x * size + y;
+}
+export function edgeCount(size: number): number {
+  return 2 * (size + 1) * size;
+}
+
+/** Edge covered by an arm leaving lattice point (x,y) in direction dir. */
+export function armEdge(size: number, x: number, y: number, dir: number): number {
+  if (dir === N_DIR) return vEdge(size, x, y - 1);
+  if (dir === S_DIR) return vEdge(size, x, y);
+  if (dir === W_DIR) return hEdge(size, x - 1, y);
+  return hEdge(size, x, y);
+}
+
+/** Endpoints of an edge in lattice coords. */
+export function edgeEnds(size: number, e: number): [number, number, number, number] {
+  const hCount = (size + 1) * size;
+  if (e < hCount) {
+    const y = Math.floor(e / size);
+    const x = e % size;
+    return [x, y, x + 1, y];
+  }
+  const k = e - hCount;
+  const x = Math.floor(k / size);
+  const y = k % size;
+  return [x, y, x, y + 1];
+}
+
+/* ------------------------------------------------------------------ */
+/* Board state                                                         */
+/* ------------------------------------------------------------------ */
+
+export type Board = {
+  size: number;
+  pivots: Pivot[];
+  fixed: number[];
+  /** pivot index by lattice point (y*(size+1)+x), -1 if none */
+  pivotAt: Int16Array;
+};
+
+export function makeBoard(size: number, pivots: Pivot[], fixed: number[]): Board {
+  const pivotAt = new Int16Array((size + 1) * (size + 1)).fill(-1);
+  pivots.forEach((p, i) => {
+    pivotAt[p.y * (size + 1) + p.x] = i;
+  });
+  return { size, pivots, fixed, pivotAt };
+}
+
+export function boardOf(p: Puzzle): Board {
+  return makeBoard(p.size, p.pivots, p.fixed);
+}
+
+/** Wall bitmap for a rotation state (1 = blocked). */
+export function walls(b: Board, rots: ArrayLike<number>): Uint8Array {
+  const { size } = b;
+  const w = new Uint8Array(edgeCount(size));
+  // outer border
+  for (let x = 0; x < size; x++) {
+    w[hEdge(size, x, 0)] = 1;
+    w[hEdge(size, x, size)] = 1;
+  }
+  for (let y = 0; y < size; y++) {
+    w[vEdge(size, 0, y)] = 1;
+    w[vEdge(size, size, y)] = 1;
+  }
+  for (const e of b.fixed) w[e] = 1;
+  b.pivots.forEach((p, i) => {
+    const m = rotMask(p.mask, rots[i] ?? 0);
+    for (const d of DIRS) if (m & d) w[armEdge(size, p.x, p.y, d)] = 1;
+  });
+  return w;
+}
+
+/** Can the player step from cell c in direction dir? */
+export function stepTarget(size: number, w: Uint8Array, c: number, dir: number): number {
+  const cx = c % size;
+  const cy = Math.floor(c / size);
+  if (dir === E_DIR) {
+    if (cx + 1 >= size || w[vEdge(size, cx + 1, cy)]) return -1;
+    return c + 1;
+  }
+  if (dir === W_DIR) {
+    if (cx - 1 < 0 || w[vEdge(size, cx, cy)]) return -1;
+    return c - 1;
+  }
+  if (dir === S_DIR) {
+    if (cy + 1 >= size || w[hEdge(size, cx, cy + 1)]) return -1;
+    return c + size;
+  }
+  if (cy - 1 < 0 || w[hEdge(size, cx, cy)]) return -1;
+  return c - size;
+}
+
+/** Flood fill: reachable cells from c. Returns Uint8Array mask. */
+export function reachable(size: number, w: Uint8Array, c: number): Uint8Array {
+  const seen = new Uint8Array(size * size);
+  const stack = [c];
+  seen[c] = 1;
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const d of DIRS) {
+      const t = stepTarget(size, w, cur, d);
+      if (t >= 0 && !seen[t]) {
+        seen[t] = 1;
+        stack.push(t);
+      }
+    }
+  }
+  return seen;
+}
+
+/** Shortest walking path (list of cells, excluding start). null if unreachable. */
+export function walkPath(size: number, w: Uint8Array, from: number, to: number): number[] | null {
+  if (from === to) return [];
+  const prev = new Int16Array(size * size).fill(-1);
+  prev[from] = from;
+  const q = [from];
+  for (let qi = 0; qi < q.length; qi++) {
+    const cur = q[qi]!;
+    for (const d of DIRS) {
+      const t = stepTarget(size, w, cur, d);
+      if (t >= 0 && prev[t] === -1) {
+        prev[t] = cur;
+        if (t === to) {
+          const path = [t];
+          let p = cur;
+          while (p !== from) {
+            path.push(p);
+            p = prev[p]!;
+          }
+          return path.reverse();
+        }
+        q.push(t);
+      }
+    }
+  }
+  return null;
+}
+
+export type RotationStep = {
+  pivot: number;
+  dir: 1 | -1; // 1 = clockwise
+  depth: number; // chain depth (0 = tapped pivot)
+};
+
+/**
+ * Rotate pivot `start` clockwise and propagate the gear chain.
+ * Mutates `rots`. Returns the ordered list of rotations performed.
+ */
+export function rotate(b: Board, rots: number[], start: number): RotationStep[] {
+  const { size, pivots, pivotAt } = b;
+  const steps: RotationStep[] = [];
+  const visited = new Uint8Array(pivots.length);
+  const queue: RotationStep[] = [{ pivot: start, dir: 1, depth: 0 }];
+  visited[start] = 1;
+  for (let qi = 0; qi < queue.length; qi++) {
+    const s = queue[qi]!;
+    rots[s.pivot] = ((rots[s.pivot] ?? 0) + s.dir + 4) % 4;
+    steps.push(s);
+    const p = pivots[s.pivot]!;
+    const m = rotMask(p.mask, rots[s.pivot]!);
+    for (const d of DIRS) {
+      if (!(m & d)) continue;
+      const [dx, dy] = dirDelta(d);
+      const nx = p.x + dx;
+      const ny = p.y + dy;
+      if (nx < 0 || ny < 0 || nx > size || ny > size) continue;
+      const j = pivotAt[ny * (size + 1) + nx]!;
+      if (j < 0 || visited[j]) continue;
+      const q = pivots[j]!;
+      const qm = rotMask(q.mask, rots[j] ?? 0);
+      if (qm & opposite(d)) {
+        visited[j] = 1;
+        queue.push({ pivot: j, dir: s.dir === 1 ? -1 : 1, depth: s.depth + 1 });
+      }
+    }
+  }
+  return steps;
+}
+
+/* ------------------------------------------------------------------ */
+/* Solver                                                              */
+/* ------------------------------------------------------------------ */
+
+function packRots(rots: ArrayLike<number>): number {
+  let k = 0;
+  for (let i = rots.length - 1; i >= 0; i--) k = k * 4 + (rots[i]! & 3);
+  return k;
+}
+function unpackRots(k: number, n: number): number[] {
+  const r: number[] = [];
+  for (let i = 0; i < n; i++) {
+    r.push(k % 4);
+    k = Math.floor(k / 4);
+  }
+  return r;
+}
+
+/** Precomputed tables that make the solver fast. */
+type Fast = {
+  base: Uint8Array; // border + fixed
+  arms: number[][][]; // arms[pivot][rot] = edge ids
+  nb: Int16Array; // nb[c*8 + k*2] = edge, nb[c*8 + k*2 + 1] = target cell (or -1)
+};
+
+function makeFast(b: Board): Fast {
+  const { size } = b;
+  const base = walls(makeBoard(size, [], b.fixed), []);
+  const arms = b.pivots.map((p) =>
+    [0, 1, 2, 3].map((r) => {
+      const m = rotMask(p.mask, r);
+      return DIRS.filter((d) => m & d).map((d) => armEdge(size, p.x, p.y, d));
+    })
+  );
+  const nb = new Int16Array(size * size * 8).fill(-1);
+  const empty = new Uint8Array(edgeCount(size));
+  for (let c = 0; c < size * size; c++) {
+    const cx = c % size;
+    const cy = Math.floor(c / size);
+    DIRS.forEach((d, k) => {
+      let e = -1;
+      if (d === E_DIR && cx + 1 < size) e = vEdge(size, cx + 1, cy);
+      if (d === W_DIR && cx > 0) e = vEdge(size, cx, cy);
+      if (d === S_DIR && cy + 1 < size) e = hEdge(size, cx, cy + 1);
+      if (d === N_DIR && cy > 0) e = hEdge(size, cx, cy);
+      nb[c * 8 + k * 2] = e;
+      nb[c * 8 + k * 2 + 1] = e >= 0 ? stepTarget(size, empty, c, d) : -1;
+    });
+  }
+  return { base, arms, nb };
+}
+
+function fastWalls(f: Fast, rots: ArrayLike<number>, out: Uint8Array): Uint8Array {
+  out.set(f.base);
+  for (let i = 0; i < f.arms.length; i++) {
+    const list = f.arms[i]![rots[i]! & 3]!;
+    for (let k = 0; k < list.length; k++) out[list[k]!] = 1;
+  }
+  return out;
+}
+
+/** Flood fill into `out` (cleared first); returns min cell index (canonical rep). */
+function fastFlood(f: Fast, w: Uint8Array, c: number, out: Uint8Array, stack: Int16Array): number {
+  out.fill(0);
+  out[c] = 1;
+  let sp = 0;
+  stack[sp++] = c;
+  let rep = c;
+  while (sp > 0) {
+    const cur = stack[--sp]!;
+    const o = cur * 8;
+    for (let k = 0; k < 4; k++) {
+      const e = f.nb[o + k * 2]!;
+      if (e < 0 || w[e]) continue;
+      const t = f.nb[o + k * 2 + 1]!;
+      if (!out[t]) {
+        out[t] = 1;
+        if (t < rep) rep = t;
+        stack[sp++] = t;
+      }
+    }
+  }
+  return rep;
+}
+
+export type SolveResult = { par: number; solution: Action[] } | null;
+
+/**
+ * BFS over (rotation state, player region). Minimises rotations.
+ * Returns the optimal action list, or null if not solvable within maxDepth.
+ */
+export function solve(
+  b: Board,
+  startRots: number[],
+  startCell: number,
+  goal: number,
+  maxDepth = 12,
+  nodeCap = 400_000
+): SolveResult {
+  const { size, pivots } = b;
+  const cells = size * size;
+  const f = makeFast(b);
+  const w = new Uint8Array(edgeCount(size));
+  const w2 = new Uint8Array(edgeCount(size));
+  const region = new Uint8Array(cells);
+  const reg2 = new Uint8Array(cells);
+  const covered = new Uint8Array(cells);
+  const stack = new Int16Array(cells + 4);
+
+  // node arrays
+  const nRk: number[] = [];
+  const nCell: number[] = [];
+  const nParent: number[] = [];
+  const nTap: number[] = [];
+  const seen = new Set<number>();
+  const key = (rk: number, rep: number) => rk * cells + rep;
+
+  fastWalls(f, startRots, w);
+  const rep0 = fastFlood(f, w, startCell, region, stack);
+  if (region[goal]) return { par: 0, solution: [{ t: 'm', c: goal }] };
+  const rk0 = packRots(startRots);
+  nRk.push(rk0);
+  nCell.push(startCell);
+  nParent.push(-1);
+  nTap.push(-1);
+  seen.add(key(rk0, rep0));
+
+  let frontier = [0];
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    const next: number[] = [];
+    for (const ni of frontier) {
+      const rots = unpackRots(nRk[ni]!, pivots.length);
+      fastWalls(f, rots, w);
+      fastFlood(f, w, nCell[ni]!, region, stack);
+      for (let i = 0; i < pivots.length; i++) {
+        const r2 = rots.slice();
+        rotate(b, r2, i);
+        fastWalls(f, r2, w2);
+        const rk2 = packRots(r2);
+        covered.fill(0);
+        for (let c = 0; c < cells; c++) {
+          if (!region[c] || covered[c]) continue;
+          const rep = fastFlood(f, w2, c, reg2, stack);
+          for (let x = 0; x < cells; x++) if (reg2[x]) covered[x] = 1;
+          const k = key(rk2, rep);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const idx = nRk.length;
+          nRk.push(rk2);
+          nCell.push(c);
+          nParent.push(ni);
+          nTap.push(i);
+          if (reg2[goal]) {
+            const actions: Action[] = [{ t: 'm', c: goal }];
+            let cur = idx;
+            while (nParent[cur]! >= 0) {
+              actions.push({ t: 'r', i: nTap[cur]! });
+              actions.push({ t: 'm', c: nCell[cur]! });
+              cur = nParent[cur]!;
+            }
+            actions.reverse();
+            return { par: depth, solution: actions };
+          }
+          next.push(idx);
+          if (nRk.length > nodeCap) return null;
+        }
+      }
+    }
+    if (!next.length) return null;
+    frontier = next;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Replay / validation                                                 */
+/* ------------------------------------------------------------------ */
+
+export type ReplayResult = { ok: boolean; rotations: number; reason?: string };
+
+export function replay(p: Puzzle, actions: Action[]): ReplayResult {
+  const b = boardOf(p);
+  const rots = p.rots.slice();
+  let cell = p.start;
+  let rotations = 0;
+  let w = walls(b, rots);
+  if (!Array.isArray(actions) || actions.length > 2000) {
+    return { ok: false, rotations: 0, reason: 'bad actions' };
+  }
+  for (const a of actions) {
+    if (a && a.t === 'r' && Number.isInteger(a.i) && a.i >= 0 && a.i < p.pivots.length) {
+      rotate(b, rots, a.i);
+      rotations++;
+      w = walls(b, rots);
+    } else if (a && a.t === 'm' && Number.isInteger(a.c) && a.c >= 0 && a.c < p.size * p.size) {
+      if (a.c === cell) continue;
+      if (!reachable(p.size, w, cell)[a.c]) {
+        return { ok: false, rotations, reason: 'illegal move' };
+      }
+      cell = a.c;
+    } else {
+      return { ok: false, rotations, reason: 'bad action' };
+    }
+  }
+  if (cell !== p.goal) return { ok: false, rotations, reason: 'goal not reached' };
+  return { ok: true, rotations };
+}
+
+/* ------------------------------------------------------------------ */
+/* Generator                                                           */
+/* ------------------------------------------------------------------ */
+
+const SHAPES: { mask: number; weight: number }[] = [
+  { mask: N_DIR, weight: 2 }, // single arm
+  { mask: N_DIR | S_DIR, weight: 3 }, // straight
+  { mask: N_DIR | E_DIR, weight: 4 }, // L
+  { mask: N_DIR | E_DIR | S_DIR, weight: 3 }, // T
+  { mask: 15, weight: 1 }, // cross
+];
+
+export type Tier = {
+  name: string;
+  size: number;
+  pivots: number;
+  par: [number, number];
+  fixed: number;
+};
+
+/** Difficulty ramps through the week (UTC): Mon easiest, Sun hardest. */
+export const TIERS: Tier[] = [
+  { name: 'Gentle', size: 5, pivots: 6, par: [3, 4], fixed: 2 }, // Mon
+  { name: 'Easy', size: 5, pivots: 7, par: [4, 5], fixed: 2 }, // Tue
+  { name: 'Medium', size: 6, pivots: 8, par: [4, 5], fixed: 3 }, // Wed
+  { name: 'Medium', size: 6, pivots: 8, par: [5, 6], fixed: 3 }, // Thu
+  { name: 'Tricky', size: 6, pivots: 9, par: [5, 7], fixed: 3 }, // Fri
+  { name: 'Hard', size: 6, pivots: 9, par: [6, 8], fixed: 4 }, // Sat
+  { name: 'Brutal', size: 6, pivots: 10, par: [7, 9], fixed: 4 }, // Sun
+];
+
+export function tierForDay(day: string): Tier {
+  const js = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sun
+  return TIERS[js === 0 ? 6 : js - 1]!;
+}
+
+function pickShape(rng: () => number): number {
+  const total = SHAPES.reduce((s, x) => s + x.weight, 0);
+  let r = rng() * total;
+  for (const s of SHAPES) {
+    r -= s.weight;
+    if (r < 0) return s.mask;
+  }
+  return N_DIR;
+}
+
+type Draft = {
+  pivots: Pivot[];
+  rots: number[];
+  fixed: number[];
+  start: number;
+  goal: number;
+};
+
+function interiorEdges(size: number): number[] {
+  const out: number[] = [];
+  for (let e = 0; e < edgeCount(size); e++) {
+    const [x1, y1, x2, y2] = edgeEnds(size, e);
+    const border =
+      (y1 === y2 && (y1 === 0 || y1 === size)) || (x1 === x2 && (x1 === 0 || x1 === size));
+    if (!border) out.push(e);
+  }
+  return out;
+}
+
+function randomDraft(tier: Tier, rng: () => number): Draft {
+  const { size } = tier;
+  const spots: [number, number][] = [];
+  for (let y = 1; y < size; y++) for (let x = 1; x < size; x++) spots.push([x, y]);
+  for (let i = spots.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [spots[i], spots[j]] = [spots[j]!, spots[i]!];
+  }
+  const pivots = spots.slice(0, tier.pivots).map(([x, y]) => ({ x, y, mask: pickShape(rng) }));
+  const rots = pivots.map(() => Math.floor(rng() * 4));
+  const inner = interiorEdges(size);
+  const fixed: number[] = [];
+  while (fixed.length < tier.fixed) {
+    const e = inner[Math.floor(rng() * inner.length)]!;
+    if (!fixed.includes(e)) fixed.push(e);
+  }
+  return {
+    pivots,
+    rots,
+    fixed,
+    start: Math.floor(rng() * size) * size,
+    goal: Math.floor(rng() * size) * size + (size - 1),
+  };
+}
+
+function mutate(d: Draft, tier: Tier, rng: () => number): Draft {
+  const { size } = tier;
+  const n: Draft = {
+    pivots: d.pivots.map((p) => ({ ...p })),
+    rots: d.rots.slice(),
+    fixed: d.fixed.slice(),
+    start: d.start,
+    goal: d.goal,
+  };
+  const kind = rng();
+  const i = Math.floor(rng() * n.pivots.length);
+  if (kind < 0.35) {
+    n.rots[i] = (n.rots[i]! + 1 + Math.floor(rng() * 3)) % 4;
+  } else if (kind < 0.55) {
+    n.pivots[i]!.mask = pickShape(rng);
+  } else if (kind < 0.75) {
+    const taken = new Set(n.pivots.map((p) => p.y * (size + 1) + p.x));
+    const x = 1 + Math.floor(rng() * (size - 1));
+    const y = 1 + Math.floor(rng() * (size - 1));
+    if (!taken.has(y * (size + 1) + x)) n.pivots[i] = { ...n.pivots[i]!, x, y };
+  } else if (kind < 0.88) {
+    const inner = interiorEdges(size);
+    const k = Math.floor(rng() * n.fixed.length);
+    const e = inner[Math.floor(rng() * inner.length)]!;
+    if (!n.fixed.includes(e)) n.fixed[k] = e;
+  } else if (kind < 0.94) {
+    n.start = Math.floor(rng() * size) * size;
+  } else {
+    n.goal = Math.floor(rng() * size) * size + (size - 1);
+  }
+  return n;
+}
+
+function evaluate(d: Draft, tier: Tier, nodeCap: number): number {
+  const b = makeBoard(tier.size, d.pivots, d.fixed);
+  const w = walls(b, d.rots);
+  if (reachable(tier.size, w, d.start)[d.goal]) return 0;
+  const res = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap);
+  return res ? res.par : -1; // -1 = unsolvable / too deep
+}
+
+/**
+ * Deterministic daily puzzle. Hill-climbs random boards towards the day's
+ * target par (optimal rotation count), so every player gets the same board.
+ */
+export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzle {
+  const tier = tierForDay(day);
+  const rng = mulberry32(hashString(`turnstile:${day}`));
+  let best: Draft | null = null;
+  let bestPar = -1;
+
+  for (let restart = 0; restart < 6 && bestPar < tier.par[0]; restart++) {
+    let cur = randomDraft(tier, rng);
+    let curPar = evaluate(cur, tier, nodeCap);
+    let tries = 0;
+    while (curPar < 1 && tries++ < 40) {
+      cur = randomDraft(tier, rng);
+      curPar = evaluate(cur, tier, nodeCap);
+    }
+    if (curPar < 1) continue;
+    for (let it = 0; it < iterations && curPar < tier.par[0]; it++) {
+      const cand = mutate(cur, tier, rng);
+      const p = evaluate(cand, tier, nodeCap);
+      if (p >= curPar && p >= 1) {
+        cur = cand;
+        curPar = p;
+      }
+    }
+    if (curPar > bestPar) {
+      best = cur;
+      bestPar = curPar;
+    }
+  }
+  if (!best) throw new Error(`could not generate puzzle for ${day}`);
+  return {
+    version: 1,
+    day,
+    size: tier.size,
+    pivots: best.pivots,
+    rots: best.rots,
+    fixed: best.fixed,
+    start: best.start,
+    goal: best.goal,
+    par: bestPar,
+    difficulty: tier.name,
+  };
+}
