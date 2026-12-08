@@ -179,6 +179,16 @@ body,
   font-weight: 800;
   margin: 4px 0;
 }
+.share-grid {
+  margin: 10px auto 4px;
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: 2px;
+}
+.btn.wide {
+  width: 100%;
+  margin-top: 14px;
+}
 .row {
   display: flex;
   gap: 8px;

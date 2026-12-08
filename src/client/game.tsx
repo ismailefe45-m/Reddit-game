@@ -2,7 +2,7 @@ import './index.css';
 
 import { StrictMode, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { showToast } from '@devvit/web/client';
+import { navigateTo, showToast } from '@devvit/web/client';
 import {
   DIRS,
   boardOf,
@@ -10,26 +10,21 @@ import {
   rotate,
   stepTarget,
   sweptCells,
-  THEME_NAMES,
   walkPath,
   walls,
   type Action,
   type Puzzle,
 } from '../shared/puzzle';
 import { dayOf, puzzleNumber } from '../shared/day';
-import type { CompleteResponse, InitResponse, Stats } from '../shared/api';
+import type { CompleteResponse, InitResponse, ShareResponse, Stats } from '../shared/api';
+import { THEME_NAMES } from '../shared/puzzle';
+import { chainGrid, chainLengths, sharePlain, stars } from '../shared/share';
 import { BoardView } from './board';
 import { sfx } from './sfx';
 
 type Snapshot = { rots: number[]; cell: number; actions: Action[]; rotations: number };
 
 const TUTORIAL_KEY = 'turnstile:tutorial-seen';
-
-function stars(rotations: number, par: number): string {
-  if (rotations <= par) return '⭐⭐⭐';
-  if (rotations <= par + 2) return '⭐⭐';
-  return '⭐';
-}
 
 function safeGet(k: string): string | null {
   try {
@@ -85,6 +80,9 @@ export const App = () => {
   const [showTutorial, setShowTutorial] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [muted, setMuted] = useState(sfx.isMuted());
+  const [winActions, setWinActions] = useState<Action[] | null>(null);
+  const [posting, setPosting] = useState(false);
+  const [postedUrl, setPostedUrl] = useState<string | null | undefined>(undefined);
 
   // load
   useEffect(() => {
@@ -130,6 +128,7 @@ export const App = () => {
   const submit = useCallback(
     async (snap: Snapshot) => {
       if (!init || !puzzle) return;
+      setWinActions(snap.actions);
       viewRef.current?.setWon(true);
       const seconds = Math.round((Date.now() - startTimeRef.current) / 1000);
       const local: CompleteResponse = {
@@ -305,15 +304,48 @@ export const App = () => {
     resetState();
   };
 
-  const share = async () => {
-    if (!init || !result) return;
-    const theme = init.puzzle.theme ? ` · ${THEME_NAMES[init.puzzle.theme]}` : '';
-    const text = `Turnstile #${init.number} (${init.puzzle.difficulty}${theme}) — ${result.rotations} turns, par ${result.par} ${stars(result.rotations, result.par)}${result.streak > 1 ? ` · 🔥${result.streak}` : ''}`;
+  const shareInput = () =>
+    init && winActions && result
+      ? { puzzle: init.puzzle, number: init.number, actions: winActions, streak: result.streak }
+      : null;
+
+  const copyResult = async () => {
+    const input = shareInput();
+    if (!input) return;
+    sfx.tap();
+    const text = sharePlain(input);
     try {
       await navigator.clipboard.writeText(text);
-      showToast('Result copied — paste it in the comments!');
+      showToast('Result copied!');
     } catch {
       showToast(text);
+    }
+  };
+
+  const postComment = async () => {
+    if (!init || !winActions || posting) return;
+    if (postedUrl !== undefined) {
+      if (postedUrl) navigateTo(postedUrl);
+      return;
+    }
+    sfx.tap();
+    setPosting(true);
+    try {
+      const res = await fetch('/api/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day: init.day, actions: winActions }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as ShareResponse;
+      setPostedUrl(data.commentUrl);
+      showToast(data.alreadyShared ? 'You already posted today’s result' : 'Posted to the comments! 💬');
+    } catch (err) {
+      console.error(err);
+      sfx.blocked();
+      showToast('Could not post — try “Copy” instead');
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -326,6 +358,7 @@ export const App = () => {
   }
 
   const overPar = rotations > puzzle.par;
+  const canComment = !!init.username && init.postId !== 'offline';
 
   return (
     <div className="screen">
@@ -425,6 +458,13 @@ export const App = () => {
                       {result.stats.parCount > 0 && ` · ${result.stats.parCount} hit par`}
                     </p>
                   )}
+                  {winActions && (
+                    <div className="share-grid" aria-label="Your turns">
+                      {chainGrid(chainLengths(puzzle, winActions)).map((row, i) => (
+                        <div key={i}>{row}</div>
+                      ))}
+                    </div>
+                  )}
                   {result.stats.top.length > 0 && (
                     <table className="lb">
                       <tbody>
@@ -439,9 +479,20 @@ export const App = () => {
                       </tbody>
                     </table>
                   )}
+                  {canComment && (
+                    <button className="btn primary wide" onClick={postComment} disabled={posting}>
+                      {posting
+                        ? 'Posting…'
+                        : postedUrl !== undefined
+                          ? postedUrl
+                            ? '✓ Posted — view comment'
+                            : '✓ Posted'
+                          : '💬 Post result to comments'}
+                    </button>
+                  )}
                   <div className="row">
-                    <button className="btn primary" onClick={share}>
-                      Copy result
+                    <button className={`btn ${canComment ? 'ghost' : 'primary'}`} onClick={copyResult}>
+                      Copy
                     </button>
                     <button className="btn ghost" onClick={playAgain}>
                       Try for fewer

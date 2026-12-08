@@ -8,7 +8,10 @@ import {
   type CompleteResponse,
   type ErrorResponse,
   type InitResponse,
+  type ShareRequest,
+  type ShareResponse,
 } from '../../shared/api';
+import { shareText } from '../../shared/share';
 import {
   bumpStreak,
   dayForPost,
@@ -100,5 +103,47 @@ api.post('/complete', async (c) => {
   } catch (error) {
     console.error('complete failed', error);
     return c.json<ErrorResponse>({ status: 'error', message: 'complete failed' }, 500);
+  }
+});
+
+/** Post the player's result as a spoiler-free comment, from their own account. */
+api.post('/share', async (c) => {
+  try {
+    const { postId } = context;
+    const body = await c.req.json<ShareRequest>();
+    if (!postId || !isDay(body.day) || !Array.isArray(body.actions)) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'bad request' }, 400);
+    }
+    const username = (await reddit.getCurrentUsername()) ?? null;
+    if (!username) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'log in to share' }, 401);
+    }
+    // only share onto the post that holds this day's puzzle
+    if ((await dayForPost(postId)) !== body.day) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'wrong post for this day' }, 400);
+    }
+    const existing = await redis.hGet(keys.shared(body.day), username);
+    if (existing) {
+      return c.json<ShareResponse>({
+        type: 'share',
+        alreadyShared: true,
+        commentUrl: existing.startsWith('http') ? existing : null,
+      });
+    }
+    const puzzle = await getPuzzle(body.day);
+    const actions = body.actions as Action[];
+    const result = replay(puzzle, actions);
+    if (!result.ok) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'invalid solution' }, 400);
+    }
+    const streak = await getStreak(username);
+    const text = shareText({ puzzle, number: puzzleNumber(body.day), actions, streak });
+    const comment = await reddit.submitComment({ id: postId, text, runAs: 'USER' });
+    const url = comment.permalink ? `https://www.reddit.com${comment.permalink}` : '';
+    await redis.hSet(keys.shared(body.day), { [username]: url || comment.id });
+    return c.json<ShareResponse>({ type: 'share', alreadyShared: false, commentUrl: url || null });
+  } catch (error) {
+    console.error('share failed', error);
+    return c.json<ErrorResponse>({ status: 'error', message: 'share failed' }, 500);
   }
 });

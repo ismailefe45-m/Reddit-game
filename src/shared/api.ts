@@ -35,6 +35,15 @@ export type CompleteResponse = {
   stats: Stats;
 };
 
+export type ShareRequest = { day: string; actions: Action[] };
+
+export type ShareResponse = {
+  type: 'share';
+  /** true when this user had already posted a result comment today */
+  alreadyShared: boolean;
+  commentUrl: string | null;
+};
+
 export type ErrorResponse = { status: 'error'; message: string };
 
 /** Pack rotations + time into one sortable score (lower is better). */

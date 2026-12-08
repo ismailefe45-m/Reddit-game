@@ -10,6 +10,7 @@ export const keys = {
   postDay: () => 'post-day', // hash postId -> day
   dayPost: () => 'day-post', // hash day -> postId
   streak: (user: string) => `streak:${user}`, // hash { last, cur }
+  shared: (day: string) => `shared:${day}`, // hash username -> comment permalink
 };
 
 export function today(): string {
