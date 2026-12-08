@@ -37,7 +37,7 @@ export const Splash = () => {
   return (
     <div className="splash">
       <div className="splash-text">
-        <div className="logo">TURNSTILE</div>
+        <div className="logo">TURNSTILL</div>
         {init ? (
           <>
             <div className="sub">

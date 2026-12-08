@@ -24,7 +24,7 @@ import { sfx } from './sfx';
 
 type Snapshot = { rots: number[]; cell: number; actions: Action[]; rotations: number };
 
-const TUTORIAL_KEY = 'turnstile:tutorial-seen';
+const TUTORIAL_KEY = 'turnstill:tutorial-seen';
 
 function safeGet(k: string): string | null {
   try {
@@ -364,7 +364,7 @@ export const App = () => {
     <div className="screen">
       <header className="hud">
         <div className="title">
-          <span className="logo">TURNSTILE</span>
+          <span className="logo">TURNSTILL</span>
           <span className="sub">
             #{init.number} · {puzzle.difficulty}
             {puzzle.theme && ` · ${THEME_NAMES[puzzle.theme]}`}

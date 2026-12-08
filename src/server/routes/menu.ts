@@ -11,7 +11,7 @@ menu.post('/post-today', async (c) => {
     const { id, created } = await ensureDailyPost(today());
     return c.json<UiResponse>(
       {
-        showToast: created ? "Today's Turnstile posted!" : "Today's Turnstile already exists",
+        showToast: created ? "Today's Turnstill posted!" : "Today's Turnstill already exists",
         navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${id}`,
       },
       200

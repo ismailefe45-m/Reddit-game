@@ -1,5 +1,5 @@
 /**
- * Turnstile — core puzzle engine (shared by client and server).
+ * Turnstill — core puzzle engine (shared by client and server).
  *
  * Board: N x N cells. Walls live on the lattice lines between cells.
  * Pivots sit on interior lattice points (cell corners). Each pivot has 1–4
@@ -775,7 +775,7 @@ function evaluate(d: Draft, tier: Tier, nodeCap: number, work?: { nodes: number 
  */
 export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzle {
   const tier = tierForDay(day);
-  const rng = mulberry32(hashString(`turnstile:v2:${day}`));
+  const rng = mulberry32(hashString(`turnstill:v2:${day}`));
   const course = makeCourse(tier.size, rng);
   let best: Draft | null = null;
   let bestPar = -1;

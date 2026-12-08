@@ -1,4 +1,4 @@
-# Turnstile — a daily rotating maze for Reddit
+# Turnstill — a daily rotating maze for Reddit
 
 Built on **Devvit Web** for Reddit's Game of the Day Hackathon.
 
@@ -61,4 +61,4 @@ npm run deploy       # upload
 ```
 
 After installing on a subreddit, use the subreddit menu item
-**"Turnstile: post today's puzzle"**. The daily scheduler takes over from there.
+**"Turnstill: post today's puzzle"**. The daily scheduler takes over from there.

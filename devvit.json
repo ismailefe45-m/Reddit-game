@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "wallroll",
+  "name": "turnstills",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
@@ -21,14 +21,14 @@
   "menu": {
     "items": [
       {
-        "label": "Turnstile: post today's puzzle",
+        "label": "Turnstill: post today's puzzle",
         "description": "Creates today's daily post if it doesn't exist yet",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-today"
       },
       {
-        "label": "Turnstile: new test post",
+        "label": "Turnstill: new test post",
         "description": "Always creates a new post with today's puzzle",
         "location": "subreddit",
         "forUserType": "moderator",
@@ -46,7 +46,10 @@
   "permissions": {
     "redis": true,
     "reddit": {
-      "enable": true
+      "enable": true,
+      "asUser": [
+        "SUBMIT_COMMENT"
+      ]
     }
   },
   "scheduler": {

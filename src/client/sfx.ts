@@ -8,7 +8,7 @@
  * pitch-bent water drops.
  */
 
-const MUTE_KEY = 'turnstile:muted';
+const MUTE_KEY = 'turnstill:muted';
 const BASE = 196; // G3-ish root
 
 let ctx: AudioContext | null = null;

@@ -34,7 +34,7 @@ export async function dayForPost(postId: string): Promise<string> {
 export async function createDailyPost(day: string) {
   await getPuzzle(day); // warm the cache before anyone opens it
   const post = await reddit.submitCustomPost({
-    title: `Turnstile #${puzzleNumber(day)} — daily rotating maze (${day})`,
+    title: `Turnstill #${puzzleNumber(day)} — daily rotating maze (${day})`,
   });
   await redis.hSet(keys.postDay(), { [post.id]: day });
   await redis.hSet(keys.dayPost(), { [day]: post.id });

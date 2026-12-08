@@ -12,7 +12,7 @@ triggers.post('/on-app-install', async (c) => {
     return c.json<TriggerResponse>(
       {
         status: 'success',
-        message: `Turnstile post ${id} in r/${context.subredditName} (trigger: ${input.type})`,
+        message: `Turnstill post ${id} in r/${context.subredditName} (trigger: ${input.type})`,
       },
       200
     );

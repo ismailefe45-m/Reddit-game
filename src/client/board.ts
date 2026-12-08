@@ -109,7 +109,7 @@ const easeOutBack = (t: number) => {
 
 export type Hit = { kind: 'pivot'; index: number } | { kind: 'cell'; index: number } | null;
 
-/** Canvas renderer + animator for a Turnstile board. */
+/** Canvas renderer + animator for a Turnstill board. */
 export class BoardView {
   private ctx: CanvasRenderingContext2D;
   private puzzle!: Puzzle;
