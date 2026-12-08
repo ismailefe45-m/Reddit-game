@@ -1,6 +1,6 @@
 import './index.css';
 
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { requestExpandedMode } from '@devvit/web/client';
 import type { InitResponse } from '../shared/api';
@@ -32,7 +32,7 @@ export const Splash = () => {
     };
   }, [init]);
 
-  const play = (e: React.MouseEvent) => requestExpandedMode(e.nativeEvent, 'game');
+  const play = (e: MouseEvent) => requestExpandedMode(e.nativeEvent, 'game');
 
   return (
     <div className="splash">

@@ -37,6 +37,8 @@ export type Puzzle = {
   goal: number; // cell index
   par: number; // optimal rotation count
   difficulty: string;
+  /** fixed-wall pattern; missing on puzzles generated before themes existed */
+  theme?: Pattern;
 };
 
 export type Action = { t: 'r'; i: number } | { t: 'm'; c: number };
@@ -276,6 +278,44 @@ export function rotate(b: Board, rots: number[], start: number): RotationStep[] 
   return steps;
 }
 
+/** Cell in the quadrant between two adjacent arm directions of lattice (x,y), or -1 off-board. */
+function quadrantCell(size: number, x: number, y: number, a: number, b: number): number {
+  const m = a | b;
+  const cx = m & E_DIR ? x : x - 1;
+  const cy = m & S_DIR ? y : y - 1;
+  if (cx < 0 || cy < 0 || cx >= size || cy >= size) return -1;
+  return cy * size + cx;
+}
+
+/**
+ * Cells an arm sweeps through while a tap on `start` plays out (the whole
+ * gear chain). Uses the pre-tap rotations; does not mutate `rots`.
+ */
+export function sweptCells(b: Board, rots: ArrayLike<number>, start: number): Uint8Array {
+  return sweptByChain(b, rots, rotate(b, Array.from(rots), start));
+}
+
+/** Swept cells for an already-computed chain; `rots` are the pre-tap rotations. */
+export function sweptByChain(b: Board, rots: ArrayLike<number>, steps: RotationStep[]): Uint8Array {
+  const { size, pivots } = b;
+  const out = new Uint8Array(size * size);
+  for (const s of steps) {
+    const p = pivots[s.pivot]!;
+    const m = rotMask(p.mask, rots[s.pivot] ?? 0);
+    for (const d of DIRS) {
+      if (!(m & d)) continue;
+      const c = quadrantCell(size, p.x, p.y, d, rotMask(d, s.dir));
+      if (c >= 0) out[c] = 1;
+    }
+  }
+  return out;
+}
+
+/** A tap is blocked when any turning arm would sweep through the player's cell. */
+export function tapBlocked(b: Board, rots: ArrayLike<number>, start: number, cell: number): boolean {
+  return sweptCells(b, rots, start)[cell] === 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* Solver                                                              */
 /* ------------------------------------------------------------------ */
@@ -373,7 +413,8 @@ export function solve(
   startCell: number,
   goal: number,
   maxDepth = 12,
-  nodeCap = 400_000
+  nodeCap = 400_000,
+  work?: { nodes: number }
 ): SolveResult {
   const { size, pivots } = b;
   const cells = size * size;
@@ -412,12 +453,12 @@ export function solve(
       fastFlood(f, w, nCell[ni]!, region, stack);
       for (let i = 0; i < pivots.length; i++) {
         const r2 = rots.slice();
-        rotate(b, r2, i);
+        const swept = sweptByChain(b, rots, rotate(b, r2, i));
         fastWalls(f, r2, w2);
         const rk2 = packRots(r2);
         covered.fill(0);
         for (let c = 0; c < cells; c++) {
-          if (!region[c] || covered[c]) continue;
+          if (!region[c] || covered[c] || swept[c]) continue;
           const rep = fastFlood(f, w2, c, reg2, stack);
           for (let x = 0; x < cells; x++) if (reg2[x]) covered[x] = 1;
           const k = key(rk2, rep);
@@ -437,16 +478,24 @@ export function solve(
               cur = nParent[cur]!;
             }
             actions.reverse();
+            if (work) work.nodes += nRk.length;
             return { par: depth, solution: actions };
           }
           next.push(idx);
-          if (nRk.length > nodeCap) return null;
+          if (nRk.length > nodeCap) {
+            if (work) work.nodes += nRk.length;
+            return null;
+          }
         }
       }
     }
-    if (!next.length) return null;
+    if (!next.length) {
+      if (work) work.nodes += nRk.length;
+      return null;
+    }
     frontier = next;
   }
+  if (work) work.nodes += nRk.length;
   return null;
 }
 
@@ -467,6 +516,9 @@ export function replay(p: Puzzle, actions: Action[]): ReplayResult {
   }
   for (const a of actions) {
     if (a && a.t === 'r' && Number.isInteger(a.i) && a.i >= 0 && a.i < p.pivots.length) {
+      if (tapBlocked(b, rots, a.i, cell)) {
+        return { ok: false, rotations, reason: 'rotation blocked by player' };
+      }
       rotate(b, rots, a.i);
       rotations++;
       w = walls(b, rots);
@@ -530,13 +582,33 @@ function pickShape(rng: () => number): number {
   return N_DIR;
 }
 
+/* Course variety: where you start/finish (layout) and the fixed wall
+ * skeleton (pattern). Both are picked per day from the seed. */
+
+export type Layout = 'cross' | 'climb' | 'diagonal' | 'core';
+export type Pattern = 'open' | 'spine' | 'rooms' | 'pillars' | 'vault';
+
+export const THEME_NAMES: Record<Pattern, string> = {
+  open: 'Open Field',
+  spine: 'The Spine',
+  rooms: 'Four Rooms',
+  pillars: 'Pillars',
+  vault: 'The Vault',
+};
+
 type Draft = {
   pivots: Pivot[];
   rots: number[];
   fixed: number[];
+  /** first `locked` entries of `fixed` belong to the pattern and never mutate */
+  locked: number;
   start: number;
   goal: number;
 };
+
+type Course = { layout: Layout; pattern: Pattern; skeleton: number[]; pickStart: () => number; pickGoal: () => number };
+
+const pickOf = <T>(rng: () => number, xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)]!;
 
 function interiorEdges(size: number): number[] {
   const out: number[] = [];
@@ -549,7 +621,85 @@ function interiorEdges(size: number): number[] {
   return out;
 }
 
-function randomDraft(tier: Tier, rng: () => number): Draft {
+function makeCourse(size: number, rng: () => number): Course {
+  const layout = pickOf<Layout>(rng, ['cross', 'climb', 'diagonal', 'core']);
+  const pool: Pattern[] =
+    layout === 'core'
+      ? ['vault', 'vault', 'rooms', 'pillars']
+      : ['spine', 'spine', 'rooms', 'pillars', 'open'];
+  const pattern = pickOf(rng, pool);
+  const m = Math.floor(size / 2);
+  const last = size - 1;
+  const cell = (x: number, y: number) => y * size + x;
+  const flipX = rng() < 0.5;
+  const flipY = rng() < 0.5;
+  const fx = (x: number) => (flipX ? last - x : x);
+  const fy = (y: number) => (flipY ? last - y : y);
+  const r = () => Math.floor(rng() * size);
+
+  let pickStart: () => number;
+  let pickGoal: () => number;
+  if (layout === 'cross') {
+    pickStart = () => cell(fx(0), r());
+    pickGoal = () => cell(fx(last), r());
+  } else if (layout === 'climb') {
+    pickStart = () => cell(r(), fy(last));
+    pickGoal = () => cell(r(), fy(0));
+  } else if (layout === 'diagonal') {
+    pickStart = () => cell(fx(0), fy(last));
+    pickGoal = () => cell(fx(last), fy(0));
+  } else {
+    pickStart = () => {
+      const side = Math.floor(rng() * 4);
+      const k = r();
+      return side === 0 ? cell(k, 0) : side === 1 ? cell(k, last) : side === 2 ? cell(0, k) : cell(last, k);
+    };
+    pickGoal = () => cell(m - (size % 2 === 0 ? Math.floor(rng() * 2) : 0), m - (size % 2 === 0 ? Math.floor(rng() * 2) : 0));
+  }
+
+  const skeleton: number[] = [];
+  const add = (e: number) => {
+    if (!skeleton.includes(e)) skeleton.push(e);
+  };
+  if (pattern === 'spine') {
+    // a wall across the travel direction with a single gap
+    const vertical = layout === 'cross' || (layout === 'diagonal' && rng() < 0.5);
+    const gap = r();
+    for (let k = 0; k < size; k++) {
+      if (k === gap) continue;
+      add(vertical ? vEdge(size, m, k) : hEdge(size, k, m));
+    }
+  } else if (pattern === 'rooms') {
+    // four rooms joined around the centre
+    for (let k = 0; k < size; k++) {
+      if (k === m - 1 || k === m) continue;
+      add(hEdge(size, k, m));
+      add(vEdge(size, m, k));
+    }
+  } else if (pattern === 'pillars') {
+    const count = size >= 6 ? 3 : 2;
+    for (let n = 0; n < count; n++) {
+      const x = 1 + Math.floor(rng() * (size - 1));
+      const y = 1 + Math.floor(rng() * (size - 1));
+      const h = rng() < 0.5 ? hEdge(size, x - 1, y) : hEdge(size, x, y);
+      const v = rng() < 0.5 ? vEdge(size, x, y - 1) : vEdge(size, x, y);
+      add(h);
+      add(v);
+    }
+  } else if (pattern === 'vault') {
+    // a ring around the centre cell(s) with one door
+    const a = size % 2 === 0 ? m - 1 : m;
+    const b = m + 1;
+    const ring: number[] = [];
+    for (let x = a; x < b; x++) ring.push(hEdge(size, x, a), hEdge(size, x, b));
+    for (let y = a; y < b; y++) ring.push(vEdge(size, a, y), vEdge(size, b, y));
+    const door = Math.floor(rng() * ring.length);
+    ring.forEach((e, i) => i !== door && add(e));
+  }
+  return { layout, pattern, skeleton, pickStart, pickGoal };
+}
+
+function randomDraft(tier: Tier, course: Course, rng: () => number): Draft {
   const { size } = tier;
   const spots: [number, number][] = [];
   for (let y = 1; y < size; y++) for (let x = 1; x < size; x++) spots.push([x, y]);
@@ -560,26 +710,25 @@ function randomDraft(tier: Tier, rng: () => number): Draft {
   const pivots = spots.slice(0, tier.pivots).map(([x, y]) => ({ x, y, mask: pickShape(rng) }));
   const rots = pivots.map(() => Math.floor(rng() * 4));
   const inner = interiorEdges(size);
-  const fixed: number[] = [];
-  while (fixed.length < tier.fixed) {
+  const fixed = course.skeleton.slice();
+  const extras = course.skeleton.length ? Math.max(0, tier.fixed - 2) : tier.fixed;
+  for (let guard = 0; fixed.length < course.skeleton.length + extras && guard < 200; guard++) {
     const e = inner[Math.floor(rng() * inner.length)]!;
     if (!fixed.includes(e)) fixed.push(e);
   }
-  return {
-    pivots,
-    rots,
-    fixed,
-    start: Math.floor(rng() * size) * size,
-    goal: Math.floor(rng() * size) * size + (size - 1),
-  };
+  const start = course.pickStart();
+  let goal = course.pickGoal();
+  for (let guard = 0; goal === start && guard < 20; guard++) goal = course.pickGoal();
+  return { pivots, rots, fixed, locked: course.skeleton.length, start, goal };
 }
 
-function mutate(d: Draft, tier: Tier, rng: () => number): Draft {
+function mutate(d: Draft, tier: Tier, course: Course, rng: () => number): Draft {
   const { size } = tier;
   const n: Draft = {
     pivots: d.pivots.map((p) => ({ ...p })),
     rots: d.rots.slice(),
     fixed: d.fixed.slice(),
+    locked: d.locked,
     start: d.start,
     goal: d.goal,
   };
@@ -595,23 +744,28 @@ function mutate(d: Draft, tier: Tier, rng: () => number): Draft {
     const y = 1 + Math.floor(rng() * (size - 1));
     if (!taken.has(y * (size + 1) + x)) n.pivots[i] = { ...n.pivots[i]!, x, y };
   } else if (kind < 0.88) {
-    const inner = interiorEdges(size);
-    const k = Math.floor(rng() * n.fixed.length);
-    const e = inner[Math.floor(rng() * inner.length)]!;
-    if (!n.fixed.includes(e)) n.fixed[k] = e;
+    const free = n.fixed.length - n.locked;
+    if (free > 0) {
+      const inner = interiorEdges(size);
+      const k = n.locked + Math.floor(rng() * free);
+      const e = inner[Math.floor(rng() * inner.length)]!;
+      if (!n.fixed.includes(e)) n.fixed[k] = e;
+    }
   } else if (kind < 0.94) {
-    n.start = Math.floor(rng() * size) * size;
+    const s = course.pickStart();
+    if (s !== n.goal) n.start = s;
   } else {
-    n.goal = Math.floor(rng() * size) * size + (size - 1);
+    const g = course.pickGoal();
+    if (g !== n.start) n.goal = g;
   }
   return n;
 }
 
-function evaluate(d: Draft, tier: Tier, nodeCap: number): number {
+function evaluate(d: Draft, tier: Tier, nodeCap: number, work?: { nodes: number }): number {
   const b = makeBoard(tier.size, d.pivots, d.fixed);
   const w = walls(b, d.rots);
   if (reachable(tier.size, w, d.start)[d.goal]) return 0;
-  const res = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap);
+  const res = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap, work);
   return res ? res.par : -1; // -1 = unsolvable / too deep
 }
 
@@ -621,22 +775,28 @@ function evaluate(d: Draft, tier: Tier, nodeCap: number): number {
  */
 export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzle {
   const tier = tierForDay(day);
-  const rng = mulberry32(hashString(`turnstile:${day}`));
+  const rng = mulberry32(hashString(`turnstile:v2:${day}`));
+  const course = makeCourse(tier.size, rng);
   let best: Draft | null = null;
   let bestPar = -1;
+  // deterministic work budget (solver nodes) so the hardest days still generate quickly
+  const work = { nodes: 0 };
+  const WORK_CAP = 500_000;
+  const hasBudget = () => work.nodes < WORK_CAP;
+  const score = (d: Draft) => evaluate(d, tier, nodeCap, work);
 
-  for (let restart = 0; restart < 6 && bestPar < tier.par[0]; restart++) {
-    let cur = randomDraft(tier, rng);
-    let curPar = evaluate(cur, tier, nodeCap);
+  for (let restart = 0; restart < 6 && bestPar < tier.par[0] && hasBudget(); restart++) {
+    let cur = randomDraft(tier, course, rng);
+    let curPar = score(cur);
     let tries = 0;
-    while (curPar < 1 && tries++ < 40) {
-      cur = randomDraft(tier, rng);
-      curPar = evaluate(cur, tier, nodeCap);
+    while (curPar < 1 && tries++ < 40 && hasBudget()) {
+      cur = randomDraft(tier, course, rng);
+      curPar = score(cur);
     }
     if (curPar < 1) continue;
-    for (let it = 0; it < iterations && curPar < tier.par[0]; it++) {
-      const cand = mutate(cur, tier, rng);
-      const p = evaluate(cand, tier, nodeCap);
+    for (let it = 0; it < iterations && curPar < tier.par[0] && hasBudget(); it++) {
+      const cand = mutate(cur, tier, course, rng);
+      const p = score(cand);
       if (p >= curPar && p >= 1) {
         cur = cand;
         curPar = p;
@@ -659,5 +819,6 @@ export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzl
     goal: best.goal,
     par: bestPar,
     difficulty: tier.name,
+    theme: course.pattern,
   };
 }

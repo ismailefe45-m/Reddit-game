@@ -4,7 +4,7 @@ import { addDays, dayOf, puzzleNumber } from '../../shared/day';
 import { unpackScore, type LeaderboardRow, type MyResult, type Stats } from '../../shared/api';
 
 export const keys = {
-  puzzle: (day: string) => `puzzle:${day}`,
+  puzzle: (day: string) => `puzzle:v2:${day}`, // v2: themed courses + sweep-blocking rule
   lb: (day: string) => `lb:${day}`,
   parCount: (day: string) => `par:${day}`,
   postDay: () => 'post-day', // hash postId -> day

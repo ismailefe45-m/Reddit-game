@@ -1,6 +1,6 @@
 import './index.css';
 
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { showToast } from '@devvit/web/client';
 import {
@@ -9,6 +9,8 @@ import {
   generate,
   rotate,
   stepTarget,
+  sweptCells,
+  THEME_NAMES,
   walkPath,
   walls,
   type Action,
@@ -17,6 +19,7 @@ import {
 import { dayOf, puzzleNumber } from '../shared/day';
 import type { CompleteResponse, InitResponse, Stats } from '../shared/api';
 import { BoardView } from './board';
+import { sfx } from './sfx';
 
 type Snapshot = { rots: number[]; cell: number; actions: Action[]; rotations: number };
 
@@ -81,6 +84,7 @@ export const App = () => {
   const [stats, setStats] = useState<Stats | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [muted, setMuted] = useState(sfx.isMuted());
 
   // load
   useEffect(() => {
@@ -138,9 +142,11 @@ export const App = () => {
         stats: stats ?? { players: 0, top: [], parCount: 0 },
       };
       if (init.postId === 'offline') {
+        sfx.win(snap.rotations <= puzzle.par);
         setResult(local);
         return;
       }
+      sfx.win(snap.rotations <= puzzle.par);
       setSubmitting(true);
       try {
         const res = await fetch('/api/complete', {
@@ -171,6 +177,8 @@ export const App = () => {
       const w = walls(boardOf(puzzle), st.rots);
       const path = walkPath(puzzle.size, w, st.cell, target);
       if (!path) {
+        sfx.blocked();
+        view.refuse();
         showToast("Can't get there yet — rotate some walls!");
         return;
       }
@@ -181,6 +189,7 @@ export const App = () => {
         actions: [...st.actions, { t: 'm', c: target }],
       };
       stateRef.current = snap;
+      sfx.walk(path.length, 75);
       view.animateWalk(path, () => {
         if (target === puzzle.goal) void submit(snap);
       });
@@ -192,10 +201,19 @@ export const App = () => {
     (index: number) => {
       const view = viewRef.current;
       const st = stateRef.current;
-      if (!view || !st || !puzzle || view.busy || result) return;
+      if (!view || !st || !puzzle || view.busy || result) return null;
+      const board = boardOf(puzzle);
+      const swept = sweptCells(board, st.rots, index);
+      if (swept[st.cell]) {
+        // an arm would swing through the player — the gear jams
+        sfx.blocked();
+        view.refuse(swept);
+        showToast("Jammed — you're standing in that wall's path!");
+        return false;
+      }
       historyRef.current.push(st);
       const rots = st.rots.slice();
-      const steps = rotate(boardOf(puzzle), rots, index);
+      const steps = rotate(board, rots, index);
       const snap: Snapshot = {
         rots,
         cell: st.cell,
@@ -204,9 +222,11 @@ export const App = () => {
       };
       stateRef.current = snap;
       view.animateRotation(steps, rots);
+      sfx.rotate(index, steps.map((s) => s.depth));
       setRotations(snap.rotations);
       setCanUndo(true);
       if (steps.length >= 3) showToast(`Chain reaction ×${steps.length}!`);
+      return true;
     },
     [puzzle, result]
   );
@@ -215,6 +235,7 @@ export const App = () => {
     const view = viewRef.current;
     const prev = historyRef.current.pop();
     if (!view || !prev || view.busy) return;
+    sfx.undo();
     stateRef.current = prev;
     view.setState(prev.rots, prev.cell);
     setRotations(prev.rotations);
@@ -223,11 +244,18 @@ export const App = () => {
 
   // pointer input
   const onPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      const hit = viewRef.current?.hitTest(e.clientX, e.clientY);
-      if (!hit) return;
-      if (hit.kind === 'pivot') rotatePivot(hit.index);
-      else moveTo(hit.index);
+    (e: PointerEvent<HTMLCanvasElement>) => {
+      sfx.unlock();
+      const view = viewRef.current;
+      const hit = view?.hitTest(e.clientX, e.clientY);
+      if (!view || !hit) return;
+      if (hit.kind === 'pivot') {
+        const ok = rotatePivot(hit.index);
+        if (ok !== null) view.ripple(e.clientX, e.clientY, ok ? 'pivot' : 'bad');
+      } else {
+        view.ripple(e.clientX, e.clientY, 'cell');
+        moveTo(hit.index);
+      }
     },
     [moveTo, rotatePivot]
   );
@@ -260,6 +288,18 @@ export const App = () => {
     viewRef.current?.stopTutorialPulse();
   };
 
+  const toggleMute = () => {
+    const next = !muted;
+    sfx.setMuted(next);
+    setMuted(next);
+    if (!next) sfx.tap();
+  };
+
+  const doReset = () => {
+    sfx.reset();
+    resetState();
+  };
+
   const playAgain = () => {
     setResult(null);
     resetState();
@@ -267,7 +307,8 @@ export const App = () => {
 
   const share = async () => {
     if (!init || !result) return;
-    const text = `Turnstile #${init.number} (${init.puzzle.difficulty}) — ${result.rotations} turns, par ${result.par} ${stars(result.rotations, result.par)}${result.streak > 1 ? ` · 🔥${result.streak}` : ''}`;
+    const theme = init.puzzle.theme ? ` · ${THEME_NAMES[init.puzzle.theme]}` : '';
+    const text = `Turnstile #${init.number} (${init.puzzle.difficulty}${theme}) — ${result.rotations} turns, par ${result.par} ${stars(result.rotations, result.par)}${result.streak > 1 ? ` · 🔥${result.streak}` : ''}`;
     try {
       await navigator.clipboard.writeText(text);
       showToast('Result copied — paste it in the comments!');
@@ -293,6 +334,7 @@ export const App = () => {
           <span className="logo">TURNSTILE</span>
           <span className="sub">
             #{init.number} · {puzzle.difficulty}
+            {puzzle.theme && ` · ${THEME_NAMES[puzzle.theme]}`}
             {!init.isToday && ' · archive'}
           </span>
         </div>
@@ -313,8 +355,11 @@ export const App = () => {
         <button className="btn ghost" onClick={() => setShowTutorial(true)}>
           ? How
         </button>
-        <button className="btn ghost" onClick={resetState} disabled={rotations === 0}>
+        <button className="btn ghost" onClick={doReset} disabled={rotations === 0}>
           ⟲ Reset
+        </button>
+        <button className="btn ghost" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
+          {muted ? '🔇' : '🔊'}
         </button>
       </footer>
       {init.me && !result && (
@@ -337,6 +382,9 @@ export const App = () => {
               </li>
               <li>
                 <b>Tap a lit cell</b> to walk there. Walking is free.
+              </li>
+              <li>
+                A wall <b>can't swing through you</b> — if you stand in its path, the hub jams.
               </li>
               <li>
                 Reach the <span className="gold">★</span> in as few turns as possible. Match par

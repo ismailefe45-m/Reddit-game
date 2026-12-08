@@ -5,15 +5,29 @@ import {
   reachable,
   walls,
   type Board,
+  type Pattern,
   type Puzzle,
   type RotationStep,
 } from '../shared/puzzle';
 
-const COLORS = {
+type Palette = {
+  bg: string;
+  cell: string;
+  cellReach: string;
+  fixed: string;
+  border: string;
+  arm: string;
+  armChain: string;
+  hub: string;
+  hubRing: string;
+  player: string;
+  goal: string;
+};
+
+const BASE_PALETTE: Palette = {
   bg: '#0e1320',
   cell: '#161e2e',
   cellReach: '#1f2c44',
-  grid: '#222c40',
   fixed: '#6b7690',
   border: '#3a4560',
   arm: '#ff5d1f',
@@ -23,6 +37,65 @@ const COLORS = {
   player: '#35d0ba',
   goal: '#ffd166',
 };
+
+/** Each wall pattern gets its own look so courses feel different at a glance. */
+export const PALETTES: Record<Pattern, Palette> = {
+  open: BASE_PALETTE,
+  spine: {
+    ...BASE_PALETTE,
+    bg: '#140f22',
+    cell: '#1d1630',
+    cellReach: '#2d2150',
+    fixed: '#8a74c9',
+    border: '#4a3b78',
+    arm: '#ff3fa4',
+    armChain: '#ff9ad5',
+    hub: '#ffe0f2',
+    hubRing: '#ff3fa4',
+  },
+  rooms: {
+    ...BASE_PALETTE,
+    bg: '#0c1712',
+    cell: '#13221b',
+    cellReach: '#1c3a2b',
+    fixed: '#6f9a7f',
+    border: '#355a45',
+    arm: '#c6f432',
+    armChain: '#eaff9a',
+    hub: '#f3ffe0',
+    hubRing: '#9ac21f',
+    player: '#ff9f5a',
+  },
+  pillars: {
+    ...BASE_PALETTE,
+    bg: '#1a130b',
+    cell: '#261c10',
+    cellReach: '#3d2c17',
+    fixed: '#b08a5a',
+    border: '#6b5131',
+    arm: '#ff7a3d',
+    armChain: '#ffc08a',
+    hub: '#fff0dc',
+    hubRing: '#e25b1f',
+    player: '#5ad1ff',
+  },
+  vault: {
+    ...BASE_PALETTE,
+    bg: '#0a141c',
+    cell: '#10202c',
+    cellReach: '#173448',
+    fixed: '#7fa7c4',
+    border: '#3c6684',
+    arm: '#3ee0ff',
+    armChain: '#b3f4ff',
+    hub: '#e6fbff',
+    hubRing: '#16a9d4',
+    player: '#ffd166',
+    goal: '#ff6b9a',
+  },
+};
+
+type Ripple = { x: number; y: number; start: number; color: string; big: boolean };
 
 const DIR_ANGLE: Record<number, number> = { 1: -90, 2: 0, 4: 90, 8: 180 };
 
@@ -47,7 +120,6 @@ export class BoardView {
   private anims: (PivotAnim | null)[] = [];
   private glow: number[] = []; // highlight timestamps
   private walk: { path: number[]; start: number; step: number } | null = null;
-  private playerPos = { x: 0, y: 0 };
   private raf = 0;
   private cs = 40; // cell size (css px)
   private ox = 0;
@@ -57,6 +129,10 @@ export class BoardView {
   private reachCache: Uint8Array | null = null;
   private won = false;
   private tutorialPulse = true;
+  private colors: Palette = BASE_PALETTE;
+  private ripples: Ripple[] = [];
+  private shakeAt = -1e9;
+  private flash: { cells: Uint8Array; start: number } | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -67,6 +143,7 @@ export class BoardView {
   setPuzzle(p: Puzzle) {
     this.puzzle = p;
     this.board = boardOf(p);
+    this.colors = PALETTES[p.theme ?? 'open'];
     this.anims = p.pivots.map(() => null);
     this.glow = p.pivots.map(() => 0);
     this.setState(p.rots.slice(), p.start);
@@ -79,7 +156,6 @@ export class BoardView {
     this.anims = this.rots.map(() => null);
     this.walk = null;
     this.won = false;
-    this.playerPos = this.cellCenter(cell);
     this.invalidate();
     this.kick();
   }
@@ -113,7 +189,6 @@ export class BoardView {
     this.cs = (w - pad * 2) / this.puzzle.size;
     this.ox = pad;
     this.oy = pad;
-    this.playerPos = this.cellCenter(this.cell);
     this.kick();
   }
 
@@ -141,6 +216,22 @@ export class BoardView {
     this.invalidate();
     const total = path.length * 75;
     window.setTimeout(onDone, total + 20);
+    this.kick();
+  }
+
+  /** Expanding ring where the finger landed. */
+  ripple(clientX: number, clientY: number, kind: 'pivot' | 'cell' | 'bad') {
+    const r = this.canvas.getBoundingClientRect();
+    const color = kind === 'bad' ? '#ff4d6d' : kind === 'pivot' ? this.colors.armChain : this.colors.player;
+    this.ripples.push({ x: clientX - r.left, y: clientY - r.top, start: performance.now(), color, big: kind === 'pivot' });
+    this.kick();
+  }
+
+  /** Board shudder + red flash over the cells that caused a refusal. */
+  refuse(cells?: Uint8Array) {
+    const now = performance.now();
+    this.shakeAt = now;
+    if (cells) this.flash = { cells, start: now };
     this.kick();
   }
 
@@ -204,6 +295,9 @@ export class BoardView {
       !!this.walk ||
       this.won ||
       this.tutorialPulse ||
+      this.ripples.length > 0 ||
+      now - this.shakeAt < 380 ||
+      !!this.flash ||
       this.glow.some((g) => now - g < 500);
     if (animating) this.raf = requestAnimationFrame(() => this.frame());
   }
@@ -212,7 +306,14 @@ export class BoardView {
     const { ctx, puzzle, cs, ox, oy } = this;
     if (!puzzle || !this.cssW) return;
     const size = puzzle.size;
+    const COLORS = this.colors;
     ctx.clearRect(0, 0, this.cssW, this.cssW);
+    ctx.save();
+    const shakeT = (now - this.shakeAt) / 380;
+    if (shakeT < 1) {
+      const amp = cs * 0.08 * (1 - shakeT);
+      ctx.translate(Math.sin(shakeT * 40) * amp, Math.cos(shakeT * 31) * amp * 0.4);
+    }
 
     // board background
     ctx.fillStyle = COLORS.bg;
@@ -227,6 +328,20 @@ export class BoardView {
       ctx.fillStyle = reach && reach[c] ? COLORS.cellReach : COLORS.cell;
       roundRect(ctx, x + 2, y + 2, cs - 4, cs - 4, cs * 0.14);
       ctx.fill();
+    }
+
+    // refused-rotation flash
+    if (this.flash) {
+      const t = (now - this.flash.start) / 650;
+      if (t >= 1) this.flash = null;
+      else {
+        ctx.fillStyle = `rgba(255,77,109,${0.55 * (1 - t) * (0.6 + 0.4 * Math.sin(t * 25))})`;
+        for (let c = 0; c < size * size; c++) {
+          if (!this.flash.cells[c]) continue;
+          roundRect(ctx, ox + (c % size) * cs + 2, oy + Math.floor(c / size) * cs + 2, cs - 4, cs - 4, cs * 0.14);
+          ctx.fill();
+        }
+      }
     }
 
     // goal
@@ -259,7 +374,7 @@ export class BoardView {
     }
 
     // player
-    let pp = this.playerPos;
+    let pp: { x: number; y: number };
     if (this.walk) {
       const t = (now - this.walk.start) / this.walk.step;
       const i = Math.floor(t);
@@ -273,10 +388,8 @@ export class BoardView {
         const f = t - i;
         pp = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
       }
-      this.playerPos = pp;
     } else {
       pp = this.cellCenter(this.cell);
-      this.playerPos = pp;
     }
     const bob = this.won ? Math.abs(Math.sin(now / 160)) * cs * 0.12 : 0;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -316,7 +429,8 @@ export class BoardView {
       }
       ctx.restore();
       // hub
-      const pulse = this.tutorialPulse ? 1 + 0.12 * Math.sin(now / 250 + i) : 1;
+      const press = glowT >= 0 && glowT < 220 ? 0.78 + 0.22 * easeOutBack(glowT / 220) : 1;
+      const pulse = (this.tutorialPulse ? 1 + 0.12 * Math.sin(now / 250 + i) : 1) * press;
       ctx.fillStyle = COLORS.hub;
       ctx.strokeStyle = COLORS.hubRing;
       ctx.lineWidth = cs * 0.05;
@@ -331,6 +445,26 @@ export class BoardView {
       ctx.arc(cx, cy, cs * 0.08, -Math.PI * 0.9, Math.PI * 0.4);
       ctx.stroke();
     });
+
+    // touch ripples
+    this.ripples = this.ripples.filter((r) => now - r.start < 420);
+    for (const r of this.ripples) {
+      const t = (now - r.start) / 420;
+      const e = 1 - Math.pow(1 - t, 3);
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = 0.7 * (1 - t);
+      ctx.lineWidth = cs * 0.06 * (1 - t) + 1;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, cs * (r.big ? 0.75 : 0.5) * e + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      if (r.big) {
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, cs * 0.4 * e + 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 }
 
