@@ -179,6 +179,37 @@ body,
   font-weight: 800;
   margin: 4px 0;
 }
+.modes {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin: 0 4px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+}
+.modes button {
+  flex: 1;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.modes button.on {
+  color: var(--bg);
+  background: var(--teal);
+}
+.modes button.expert.on {
+  background: var(--accent);
+}
+.modes button:disabled {
+  opacity: 0.6;
+}
 .share-grid {
   margin: 10px auto 4px;
   font-size: 22px;

@@ -17,9 +17,20 @@ leaderboard ranks players by turns, then time.
 2. Overlapping walls push the neighbouring hub counter-clockwise, and that can chain.
 3. Tap any lit cell to walk there (walking is free).
 4. Reach the star. Hitting par earns ⭐⭐⭐.
+5. A wall can't swing through you: if you stand in its path, the hub jams.
 
 Difficulty ramps through the week: Monday is gentle (5×5, par 3), Sunday is brutal
-(6×6, 10 hubs, par 7+).
+(6×6, 10 hubs, par 7+). Each day's course also gets a theme (Open Field, The Spine,
+Four Rooms, Pillars, The Vault) with its own wall layout and colours.
+
+## Expert mode 🔥
+
+Every day there's also an **Expert** board: 7×7, 11 hubs, par 9+. It has its own
+leaderboard. Solutions this deep take too long to search for on a serverless request,
+so Expert puzzles come from a bank that is built offline
+(`scripts/build-expert-bank.ts`), where each puzzle is re-solved and replayed before it
+is accepted. Every bank puzzle is served in all four rotations before any board
+repeats.
 
 ## What makes it Reddit-native
 
@@ -27,7 +38,8 @@ Difficulty ramps through the week: Monday is gentle (5×5, par 3), Sunday is bru
   gets a fresh post every day.
 - **Shared board**: one deterministic puzzle per day, so the comments become a place to
   compare routes ("I got 6, how did anyone hit 5?").
-- **Copy result** button: a spoiler-free, Wordle-style line to paste in the comments.
+- **Post result to comments**: a spoiler-free emoji grid (⚙️ turn · 🔗 chain · 💥 big
+  chain) posted from the player's own account, at most once per day per mode.
 - **Streaks and leaderboards**: these are stored in Redis. Every submitted solution is
   **replayed and validated on the server**, so the leaderboard can't be faked.
 - **Inline splash**: the feed shows today's board, its par and the number of players.
@@ -43,11 +55,16 @@ Difficulty ramps through the week: Monday is gentle (5×5, par 3), Sunday is bru
 ```
 src/shared/puzzle.ts   rules, solver, generator, validator
 src/shared/day.ts      UTC day helpers
-src/server/            /api/init, /api/complete, mod menu, install trigger, daily cron
+src/shared/share.ts    spoiler-free result text
+src/server/            /api/init, /api/complete, /api/share, mod menu, install trigger, daily cron
+src/server/data/expertBank.ts  generated Expert puzzle bank
 src/client/board.ts    canvas renderer + gear-chain animations
 src/client/game.tsx    expanded game view
 src/client/splash.tsx  inline feed preview
+src/client/sfx.ts      synthesised sound effects + haptics
 scripts/check-puzzles.ts  generate + verify N days of puzzles
+scripts/build-expert-bank.ts  build the Expert bank in parallel
+scripts/check-expert-bank.ts  verify every bank puzzle in all four rotations
 ```
 
 ## Develop
@@ -57,6 +74,7 @@ npm install
 npm run login        # devvit login
 npm run dev          # devvit playtest
 npx tsx scripts/check-puzzles.ts 30   # sanity-check upcoming puzzles
+node --experimental-strip-types scripts/build-expert-bank.ts 60 11   # rebuild Expert bank (~15 min)
 npm run deploy       # upload
 ```
 

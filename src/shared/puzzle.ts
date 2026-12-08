@@ -39,7 +39,12 @@ export type Puzzle = {
   difficulty: string;
   /** fixed-wall pattern; missing on puzzles generated before themes existed */
   theme?: Pattern;
+  /** missing = 'daily' */
+  mode?: Mode;
 };
+
+/** Pre-built puzzle stored in the Expert bank (day/mode/difficulty are filled in when served). */
+export type BankPuzzle = Pick<Puzzle, 'size' | 'pivots' | 'rots' | 'fixed' | 'start' | 'goal' | 'par' | 'theme'>;
 
 export type Action = { t: 'r'; i: number } | { t: 'm'; c: number };
 
@@ -537,6 +542,46 @@ export function replay(p: Puzzle, actions: Action[]): ReplayResult {
 }
 
 /* ------------------------------------------------------------------ */
+/* Symmetry                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Edge id from its two lattice endpoints (any order). */
+function edgeBetween(size: number, x1: number, y1: number, x2: number, y2: number): number {
+  if (y1 === y2) return hEdge(size, Math.min(x1, x2), y1);
+  return vEdge(size, x1, Math.min(y1, y2));
+}
+
+/**
+ * Rotate a whole puzzle 90° clockwise `turns` times. Clockwise stays
+ * clockwise, so the gear rules (and therefore par) are unchanged. Mirroring
+ * would flip turning direction, so it is deliberately not offered.
+ */
+export function rotatePuzzle(p: Puzzle, turns: number): Puzzle {
+  let q = p;
+  for (let t = 0; t < ((turns % 4) + 4) % 4; t++) {
+    const n = q.size;
+    const pt = (x: number, y: number): [number, number] => [n - y, x];
+    const cell = (c: number) => (c % n) * n + (n - 1 - Math.floor(c / n));
+    q = {
+      ...q,
+      pivots: q.pivots.map((v) => {
+        const [x, y] = pt(v.x, v.y);
+        return { x, y, mask: rotMask(v.mask, 1) };
+      }),
+      fixed: q.fixed.map((e) => {
+        const [x1, y1, x2, y2] = edgeEnds(n, e);
+        const [a, b] = pt(x1, y1);
+        const [c, d] = pt(x2, y2);
+        return edgeBetween(n, a, b, c, d);
+      }),
+      start: cell(q.start),
+      goal: cell(q.goal),
+    };
+  }
+  return q;
+}
+
+/* ------------------------------------------------------------------ */
 /* Generator                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -566,6 +611,18 @@ export const TIERS: Tier[] = [
   { name: 'Hard', size: 6, pivots: 9, par: [6, 8], fixed: 4 }, // Sat
   { name: 'Brutal', size: 6, pivots: 10, par: [7, 9], fixed: 4 }, // Sun
 ];
+
+export type Mode = 'daily' | 'expert';
+
+/** Optional second puzzle each day: bigger board, deeper solutions. */
+export const EXPERT_TIER: Tier = { name: 'Expert', size: 7, pivots: 11, par: [10, 12], fixed: 4 };
+
+export type GenTuning = { iterations: number; nodeCap: number; workCap: number };
+
+const TUNING: Record<Mode, GenTuning> = {
+  daily: { iterations: 220, nodeCap: 60_000, workCap: 500_000 },
+  expert: { iterations: 220, nodeCap: 150_000, workCap: 1_500_000 },
+};
 
 export function tierForDay(day: string): Tier {
   const js = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sun
@@ -773,15 +830,18 @@ function evaluate(d: Draft, tier: Tier, nodeCap: number, work?: { nodes: number 
  * Deterministic daily puzzle. Hill-climbs random boards towards the day's
  * target par (optimal rotation count), so every player gets the same board.
  */
-export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzle {
-  const tier = tierForDay(day);
-  const rng = mulberry32(hashString(`turnstill:v2:${day}`));
+export function generate(day: string, mode: Mode = 'daily', tuning: Partial<GenTuning> = {}): Puzzle {
+  const t = { ...TUNING[mode], ...tuning };
+  const { iterations, nodeCap } = t;
+  const tier = mode === 'expert' ? EXPERT_TIER : tierForDay(day);
+  const seed = mode === 'expert' ? `turnstill:v2:expert:${day}` : `turnstill:v2:${day}`;
+  const rng = mulberry32(hashString(seed));
   const course = makeCourse(tier.size, rng);
   let best: Draft | null = null;
   let bestPar = -1;
   // deterministic work budget (solver nodes) so the hardest days still generate quickly
   const work = { nodes: 0 };
-  const WORK_CAP = 500_000;
+  const WORK_CAP = t.workCap;
   const hasBudget = () => work.nodes < WORK_CAP;
   const score = (d: Draft) => evaluate(d, tier, nodeCap, work);
 
@@ -820,5 +880,6 @@ export function generate(day: string, iterations = 220, nodeCap = 60_000): Puzzl
     par: bestPar,
     difficulty: tier.name,
     theme: course.pattern,
+    mode,
   };
 }

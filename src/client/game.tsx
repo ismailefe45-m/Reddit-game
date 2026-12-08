@@ -17,7 +17,7 @@ import {
 } from '../shared/puzzle';
 import { dayOf, puzzleNumber } from '../shared/day';
 import type { CompleteResponse, InitResponse, ShareResponse, Stats } from '../shared/api';
-import { THEME_NAMES } from '../shared/puzzle';
+import { THEME_NAMES, type Mode } from '../shared/puzzle';
 import { chainGrid, chainLengths, sharePlain, stars } from '../shared/share';
 import { BoardView } from './board';
 import { sfx } from './sfx';
@@ -41,16 +41,18 @@ function safeSet(k: string, v: string) {
   }
 }
 
-async function loadInit(): Promise<InitResponse> {
+async function loadInit(mode: Mode): Promise<InitResponse> {
   try {
-    const res = await fetch('/api/init');
+    const res = await fetch(`/api/init?mode=${mode}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as InitResponse;
   } catch (err) {
     console.warn('init failed, playing offline', err);
     const day = dayOf(Date.now());
+    // Expert puzzles live on the server; offline play falls back to the daily board
     return {
       type: 'init',
+      mode: 'daily',
       postId: 'offline',
       username: null,
       day,
@@ -83,15 +85,32 @@ export const App = () => {
   const [winActions, setWinActions] = useState<Action[] | null>(null);
   const [posting, setPosting] = useState(false);
   const [postedUrl, setPostedUrl] = useState<string | null | undefined>(undefined);
+  const [switching, setSwitching] = useState(false);
 
   // load
   useEffect(() => {
-    void loadInit().then((data) => {
+    void loadInit('daily').then((data) => {
       setInit(data);
       setStats(data.stats);
       if (!safeGet(TUTORIAL_KEY)) setShowTutorial(true);
     });
   }, []);
+
+  const switchMode = (mode: Mode) => {
+    if (!init || init.mode === mode || switching || viewRef.current?.busy) return;
+    sfx.tap();
+    setSwitching(true);
+    void loadInit(mode)
+      .then((data) => {
+        if (data.mode !== mode) showToast('Expert needs a connection — showing the daily board');
+        setInit(data);
+        setStats(data.stats);
+        setResult(null);
+        setWinActions(null);
+        setPostedUrl(undefined);
+      })
+      .finally(() => setSwitching(false));
+  };
 
   const puzzle: Puzzle | null = init?.puzzle ?? null;
 
@@ -151,7 +170,7 @@ export const App = () => {
         const res = await fetch('/api/complete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ day: init.day, actions: snap.actions, seconds }),
+          body: JSON.stringify({ day: init.day, mode: init.mode, actions: snap.actions, seconds }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as CompleteResponse;
@@ -334,7 +353,7 @@ export const App = () => {
       const res = await fetch('/api/share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ day: init.day, actions: winActions }),
+        body: JSON.stringify({ day: init.day, mode: init.mode, actions: winActions }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as ShareResponse;
@@ -376,6 +395,29 @@ export const App = () => {
           <span className="small">turns · par {puzzle.par}</span>
         </div>
       </header>
+
+      {init.postId !== 'offline' && (
+        <div className="modes" role="tablist">
+          <button
+            role="tab"
+            aria-selected={init.mode === 'daily'}
+            className={init.mode === 'daily' ? 'on' : ''}
+            onClick={() => switchMode('daily')}
+            disabled={switching}
+          >
+            Daily
+          </button>
+          <button
+            role="tab"
+            aria-selected={init.mode === 'expert'}
+            className={`expert ${init.mode === 'expert' ? 'on' : ''}`}
+            onClick={() => switchMode('expert')}
+            disabled={switching}
+          >
+            Expert 🔥
+          </button>
+        </div>
+      )}
 
       <div className="board-wrap" ref={wrapRef}>
         <canvas ref={canvasRef} onPointerDown={onPointerDown} className="board" />

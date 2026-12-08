@@ -1,4 +1,4 @@
-import type { Action, Puzzle } from './puzzle';
+import type { Action, Mode, Puzzle } from './puzzle';
 
 export type LeaderboardRow = { rank: number; username: string; rotations: number; seconds: number };
 
@@ -12,6 +12,7 @@ export type Stats = {
 
 export type InitResponse = {
   type: 'init';
+  mode: Mode;
   postId: string;
   username: string | null;
   day: string;
@@ -23,7 +24,7 @@ export type InitResponse = {
   stats: Stats;
 };
 
-export type CompleteRequest = { day: string; actions: Action[]; seconds: number };
+export type CompleteRequest = { day: string; mode?: Mode; actions: Action[]; seconds: number };
 
 export type CompleteResponse = {
   type: 'complete';
@@ -35,7 +36,7 @@ export type CompleteResponse = {
   stats: Stats;
 };
 
-export type ShareRequest = { day: string; actions: Action[] };
+export type ShareRequest = { day: string; mode?: Mode; actions: Action[] };
 
 export type ShareResponse = {
   type: 'share';
@@ -52,4 +53,8 @@ export function packScore(rotations: number, seconds: number): number {
 }
 export function unpackScore(score: number): { rotations: number; seconds: number } {
   return { rotations: Math.floor(score / 100_000), seconds: score % 100_000 };
+}
+
+export function isMode(v: unknown): v is Mode {
+  return v === 'daily' || v === 'expert';
 }
