@@ -7,12 +7,14 @@ import {
   DIRS,
   boardOf,
   generate,
+  moveBug,
   rotate,
   stepTarget,
   sweptCells,
   walkPath,
   walls,
   type Action,
+  type Bug,
   type Puzzle,
 } from '../shared/puzzle';
 import { dayOf, puzzleNumber } from '../shared/day';
@@ -21,11 +23,18 @@ import { THEME_NAMES, type Mode } from '../shared/puzzle';
 import { chainGrid, chainLengths, sharePlain, stars } from '../shared/share';
 import { BoardView } from './board';
 import { sfx } from './sfx';
-import { Tutorial } from './tutorial';
+import { BUG_LESSON, Tutorial } from './tutorial';
 
-type Snapshot = { rots: number[]; cell: number; actions: Action[]; rotations: number };
+type Snapshot = {
+  rots: number[];
+  cell: number;
+  bug: Bug | null;
+  actions: Action[];
+  rotations: number;
+};
 
 const TUTORIAL_KEY = 'turnstill:tutorial-v2'; // v2: playable lessons
+const BUG_TUTORIAL_KEY = 'turnstill:tutorial-bug';
 
 function safeGet(k: string): string | null {
   try {
@@ -81,6 +90,7 @@ export const App = () => {
   const [result, setResult] = useState<CompleteResponse | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialStart, setTutorialStart] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [muted, setMuted] = useState(sfx.isMuted());
   const [winActions, setWinActions] = useState<Action[] | null>(null);
@@ -94,6 +104,11 @@ export const App = () => {
       setInit(data);
       setStats(data.stats);
       if (!safeGet(TUTORIAL_KEY)) setShowTutorial(true);
+      else if (data.puzzle.bug && !safeGet(BUG_TUTORIAL_KEY)) {
+        // seen the basics already: just meet the bug
+        setTutorialStart(BUG_LESSON);
+        setShowTutorial(true);
+      }
     });
   }, []);
 
@@ -117,9 +132,10 @@ export const App = () => {
 
   const resetState = useCallback(() => {
     if (!puzzle || !viewRef.current) return;
-    stateRef.current = { rots: puzzle.rots.slice(), cell: puzzle.start, actions: [], rotations: 0 };
+    const bug = puzzle.bug ? { ...puzzle.bug } : null;
+    stateRef.current = { rots: puzzle.rots.slice(), cell: puzzle.start, bug, actions: [], rotations: 0 };
     historyRef.current = [];
-    viewRef.current.setState(puzzle.rots, puzzle.start);
+    viewRef.current.setState(puzzle.rots, puzzle.start, bug);
     setRotations(0);
     setCanUndo(false);
     startTimeRef.current = Date.now();
@@ -194,11 +210,16 @@ export const App = () => {
       const st = stateRef.current;
       if (!view || !st || !puzzle || view.busy || result) return;
       const w = walls(boardOf(puzzle), st.rots);
-      const path = walkPath(puzzle.size, w, st.cell, target);
+      const bugCell = st.bug ? st.bug.cell : -1;
+      const path = target === bugCell ? null : walkPath(puzzle.size, w, st.cell, target, bugCell);
       if (!path) {
         sfx.blocked();
         view.refuse();
-        showToast("Can't get there yet — rotate some walls!");
+        showToast(
+          target === bugCell
+            ? 'The Gear Bug is sitting there — turn a hub to make it move!'
+            : "Can't get there yet — rotate some walls!"
+        );
         return;
       }
       if (!path.length) return;
@@ -223,24 +244,32 @@ export const App = () => {
       if (!view || !st || !puzzle || view.busy || result) return null;
       const board = boardOf(puzzle);
       const swept = sweptCells(board, st.rots, index);
-      if (swept[st.cell]) {
-        // an arm would swing through the player — the gear jams
+      const bugJam = !!st.bug && swept[st.bug.cell] === 1;
+      if (swept[st.cell] || bugJam) {
+        // an arm would swing through the player (or the bug) — the gear jams
         sfx.blocked();
         view.refuse(swept);
-        showToast("Jammed — you're standing in that wall's path!");
+        showToast(
+          swept[st.cell]
+            ? "Jammed — you're standing in that wall's path!"
+            : 'Jammed — the Gear Bug is in that wall’s path!'
+        );
         return false;
       }
       historyRef.current.push(st);
       const rots = st.rots.slice();
       const steps = rotate(board, rots, index);
+      const bug = st.bug ? moveBug(puzzle.size, walls(board, rots), st.bug) : null;
       const snap: Snapshot = {
         rots,
         cell: st.cell,
+        bug,
         actions: [...st.actions, { t: 'r', i: index }],
         rotations: st.rotations + 1,
       };
       stateRef.current = snap;
-      view.animateRotation(steps, rots);
+      const bugDelay = view.animateRotation(steps, rots, bug);
+      if (bug && st.bug && bug.cell !== st.bug.cell) sfx.bugStep(bugDelay / 1000);
       sfx.rotate(index, steps.map((s) => s.depth));
       setRotations(snap.rotations);
       setCanUndo(true);
@@ -256,7 +285,7 @@ export const App = () => {
     if (!view || !prev || view.busy) return;
     sfx.undo();
     stateRef.current = prev;
-    view.setState(prev.rots, prev.cell);
+    view.setState(prev.rots, prev.cell, prev.bug);
     setRotations(prev.rotations);
     setCanUndo(historyRef.current.length > 0);
   }, []);
@@ -293,7 +322,7 @@ export const App = () => {
       const d = map[e.key];
       if (d !== undefined) {
         const t = stepTarget(puzzle.size, walls(boardOf(puzzle), st.rots), st.cell, d);
-        if (t >= 0) moveTo(t);
+        if (t >= 0) moveTo(t); // moveTo refuses the bug's cell
         e.preventDefault();
       } else if (e.key === 'z' || e.key === 'Backspace') undo();
     };
@@ -303,7 +332,9 @@ export const App = () => {
 
   const closeTutorial = () => {
     setShowTutorial(false);
+    setTutorialStart(0);
     safeSet(TUTORIAL_KEY, '1');
+    safeSet(BUG_TUTORIAL_KEY, '1');
     viewRef.current?.stopTutorialPulse();
     // time spent in the tutorial shouldn't count against the leaderboard time
     if (stateRef.current && stateRef.current.actions.length === 0) startTimeRef.current = Date.now();
@@ -389,6 +420,7 @@ export const App = () => {
           <span className="logo">TURNSTILL</span>
           <span className="sub">
             #{init.number} · {puzzle.difficulty}
+            {puzzle.bug && ' · 🐞 Bug Day'}
             {puzzle.theme && ` · ${THEME_NAMES[puzzle.theme]}`}
             {!init.isToday && ' · archive'}
           </span>
@@ -446,7 +478,7 @@ export const App = () => {
         </div>
       )}
 
-      {showTutorial && <Tutorial onDone={closeTutorial} />}
+      {showTutorial && <Tutorial onDone={closeTutorial} startAt={tutorialStart} />}
 
       {(result || submitting) && (
         <div className="modal">

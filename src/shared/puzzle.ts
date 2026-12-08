@@ -41,7 +41,16 @@ export type Puzzle = {
   theme?: Pattern;
   /** missing = 'daily' */
   mode?: Mode;
+  /** Gear Bug: takes one step after every turn; missing = no bug */
+  bug?: Bug;
 };
+
+/**
+ * The Gear Bug. After every successful turn it steps one cell in `dir`; if a
+ * wall is in the way it turns clockwise and tries again. Nobody can walk into
+ * its cell and no arm can swing through it. It may crawl over the player.
+ */
+export type Bug = { cell: number; dir: number };
 
 /** Pre-built puzzle stored in the Expert bank (day/mode/difficulty are filled in when served). */
 export type BankPuzzle = Pick<Puzzle, 'size' | 'pivots' | 'rots' | 'fixed' | 'start' | 'goal' | 'par' | 'theme'>;
@@ -196,8 +205,8 @@ export function stepTarget(size: number, w: Uint8Array, c: number, dir: number):
   return c - size;
 }
 
-/** Flood fill: reachable cells from c. Returns Uint8Array mask. */
-export function reachable(size: number, w: Uint8Array, c: number): Uint8Array {
+/** Flood fill: reachable cells from c (never entering `blocked`). Returns Uint8Array mask. */
+export function reachable(size: number, w: Uint8Array, c: number, blocked = -1): Uint8Array {
   const seen = new Uint8Array(size * size);
   const stack = [c];
   seen[c] = 1;
@@ -205,7 +214,7 @@ export function reachable(size: number, w: Uint8Array, c: number): Uint8Array {
     const cur = stack.pop()!;
     for (const d of DIRS) {
       const t = stepTarget(size, w, cur, d);
-      if (t >= 0 && !seen[t]) {
+      if (t >= 0 && t !== blocked && !seen[t]) {
         seen[t] = 1;
         stack.push(t);
       }
@@ -214,8 +223,14 @@ export function reachable(size: number, w: Uint8Array, c: number): Uint8Array {
   return seen;
 }
 
-/** Shortest walking path (list of cells, excluding start). null if unreachable. */
-export function walkPath(size: number, w: Uint8Array, from: number, to: number): number[] | null {
+/** Shortest walking path (list of cells, excluding start), avoiding `blocked`. null if unreachable. */
+export function walkPath(
+  size: number,
+  w: Uint8Array,
+  from: number,
+  to: number,
+  blocked = -1
+): number[] | null {
   if (from === to) return [];
   const prev = new Int16Array(size * size).fill(-1);
   prev[from] = from;
@@ -224,7 +239,7 @@ export function walkPath(size: number, w: Uint8Array, from: number, to: number):
     const cur = q[qi]!;
     for (const d of DIRS) {
       const t = stepTarget(size, w, cur, d);
-      if (t >= 0 && prev[t] === -1) {
+      if (t >= 0 && t !== blocked && prev[t] === -1) {
         prev[t] = cur;
         if (t === to) {
           const path = [t];
@@ -240,6 +255,17 @@ export function walkPath(size: number, w: Uint8Array, from: number, to: number):
     }
   }
   return null;
+}
+
+/** The bug's step after a turn, on the walls as they are after that turn. */
+export function moveBug(size: number, w: Uint8Array, bug: Bug): Bug {
+  let dir = bug.dir;
+  for (let k = 0; k < 4; k++) {
+    const t = stepTarget(size, w, bug.cell, dir);
+    if (t >= 0) return { cell: t, dir };
+    dir = rotMask(dir, 1);
+  }
+  return bug; // boxed in: it waits
 }
 
 export type RotationStep = {
@@ -316,9 +342,16 @@ export function sweptByChain(b: Board, rots: ArrayLike<number>, steps: RotationS
   return out;
 }
 
-/** A tap is blocked when any turning arm would sweep through the player's cell. */
-export function tapBlocked(b: Board, rots: ArrayLike<number>, start: number, cell: number): boolean {
-  return sweptCells(b, rots, start)[cell] === 1;
+/** A tap is blocked when any turning arm would sweep through the player's (or the bug's) cell. */
+export function tapBlocked(
+  b: Board,
+  rots: ArrayLike<number>,
+  start: number,
+  cell: number,
+  bugCell = -1
+): boolean {
+  const swept = sweptCells(b, rots, start);
+  return swept[cell] === 1 || (bugCell >= 0 && swept[bugCell] === 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -383,7 +416,14 @@ function fastWalls(f: Fast, rots: ArrayLike<number>, out: Uint8Array): Uint8Arra
 }
 
 /** Flood fill into `out` (cleared first); returns min cell index (canonical rep). */
-function fastFlood(f: Fast, w: Uint8Array, c: number, out: Uint8Array, stack: Int16Array): number {
+function fastFlood(
+  f: Fast,
+  w: Uint8Array,
+  c: number,
+  out: Uint8Array,
+  stack: Int16Array,
+  blocked = -1
+): number {
   out.fill(0);
   out[c] = 1;
   let sp = 0;
@@ -396,7 +436,7 @@ function fastFlood(f: Fast, w: Uint8Array, c: number, out: Uint8Array, stack: In
       const e = f.nb[o + k * 2]!;
       if (e < 0 || w[e]) continue;
       const t = f.nb[o + k * 2 + 1]!;
-      if (!out[t]) {
+      if (t !== blocked && !out[t]) {
         out[t] = 1;
         if (t < rep) rep = t;
         stack[sp++] = t;
@@ -419,10 +459,15 @@ export function solve(
   goal: number,
   maxDepth = 12,
   nodeCap = 400_000,
-  work?: { nodes: number }
+  work?: { nodes: number },
+  startBug: Bug | null = null
 ): SolveResult {
   const { size, pivots } = b;
   const cells = size * size;
+  // bug state is encoded as cell*4 + direction index (0 when there is no bug)
+  const bugStates = startBug ? cells * 4 : 1;
+  const encBug = (g: Bug) => g.cell * 4 + DIRS.indexOf(g.dir as (typeof DIRS)[number]);
+  const decBug = (code: number): Bug => ({ cell: Math.floor(code / 4), dir: DIRS[code % 4]! });
   const f = makeFast(b);
   const w = new Uint8Array(edgeCount(size));
   const w2 = new Uint8Array(edgeCount(size));
@@ -436,37 +481,53 @@ export function solve(
   const nCell: number[] = [];
   const nParent: number[] = [];
   const nTap: number[] = [];
+  const nBug: number[] = [];
   const seen = new Set<number>();
-  const key = (rk: number, rep: number) => rk * cells + rep;
+  // Regions are keyed by their smallest cell. The one exception is a player the
+  // bug has crawled onto: from the bug's cell they can step out on any side, so
+  // that region overlaps the others and gets its own slot (rep = cells).
+  const key = (rk: number, bugCode: number, rep: number) => (rk * bugStates + bugCode) * (cells + 1) + rep;
 
   fastWalls(f, startRots, w);
-  const rep0 = fastFlood(f, w, startCell, region, stack);
+  const bug0 = startBug ? encBug(startBug) : 0;
+  const rep0 = fastFlood(f, w, startCell, region, stack, startBug ? startBug.cell : -1);
   if (region[goal]) return { par: 0, solution: [{ t: 'm', c: goal }] };
   const rk0 = packRots(startRots);
   nRk.push(rk0);
   nCell.push(startCell);
   nParent.push(-1);
   nTap.push(-1);
-  seen.add(key(rk0, rep0));
+  nBug.push(bug0);
+  seen.add(key(rk0, bug0, rep0));
 
   let frontier = [0];
   for (let depth = 1; depth <= maxDepth; depth++) {
     const next: number[] = [];
     for (const ni of frontier) {
       const rots = unpackRots(nRk[ni]!, pivots.length);
+      const bug = startBug ? decBug(nBug[ni]!) : null;
       fastWalls(f, rots, w);
-      fastFlood(f, w, nCell[ni]!, region, stack);
+      fastFlood(f, w, nCell[ni]!, region, stack, bug ? bug.cell : -1);
       for (let i = 0; i < pivots.length; i++) {
         const r2 = rots.slice();
         const swept = sweptByChain(b, rots, rotate(b, r2, i));
+        if (bug && swept[bug.cell]) continue; // the bug jams this hub
         fastWalls(f, r2, w2);
         const rk2 = packRots(r2);
+        const bug2 = bug ? moveBug(size, w2, bug) : null;
+        const bugCode2 = bug2 ? encBug(bug2) : 0;
         covered.fill(0);
         for (let c = 0; c < cells; c++) {
           if (!region[c] || covered[c] || swept[c]) continue;
-          const rep = fastFlood(f, w2, c, reg2, stack);
-          for (let x = 0; x < cells; x++) if (reg2[x]) covered[x] = 1;
-          const k = key(rk2, rep);
+          const onBug = !!bug2 && c === bug2.cell;
+          const rep = onBug ? cells : fastFlood(f, w2, c, reg2, stack, bug2 ? bug2.cell : -1);
+          if (onBug) {
+            fastFlood(f, w2, c, reg2, stack, c);
+            covered[c] = 1;
+          } else {
+            for (let x = 0; x < cells; x++) if (reg2[x]) covered[x] = 1;
+          }
+          const k = key(rk2, bugCode2, rep);
           if (seen.has(k)) continue;
           seen.add(k);
           const idx = nRk.length;
@@ -474,6 +535,7 @@ export function solve(
           nCell.push(c);
           nParent.push(ni);
           nTap.push(i);
+          nBug.push(bugCode2);
           if (reg2[goal]) {
             const actions: Action[] = [{ t: 'm', c: goal }];
             let cur = idx;
@@ -514,6 +576,7 @@ export function replay(p: Puzzle, actions: Action[]): ReplayResult {
   const b = boardOf(p);
   const rots = p.rots.slice();
   let cell = p.start;
+  let bug: Bug | null = p.bug ? { ...p.bug } : null;
   let rotations = 0;
   let w = walls(b, rots);
   if (!Array.isArray(actions) || actions.length > 2000) {
@@ -521,15 +584,16 @@ export function replay(p: Puzzle, actions: Action[]): ReplayResult {
   }
   for (const a of actions) {
     if (a && a.t === 'r' && Number.isInteger(a.i) && a.i >= 0 && a.i < p.pivots.length) {
-      if (tapBlocked(b, rots, a.i, cell)) {
-        return { ok: false, rotations, reason: 'rotation blocked by player' };
+      if (tapBlocked(b, rots, a.i, cell, bug ? bug.cell : -1)) {
+        return { ok: false, rotations, reason: 'rotation jammed' };
       }
       rotate(b, rots, a.i);
       rotations++;
       w = walls(b, rots);
+      if (bug) bug = moveBug(p.size, w, bug);
     } else if (a && a.t === 'm' && Number.isInteger(a.c) && a.c >= 0 && a.c < p.size * p.size) {
       if (a.c === cell) continue;
-      if (!reachable(p.size, w, cell)[a.c]) {
+      if (!reachable(p.size, w, cell, bug ? bug.cell : -1)[a.c]) {
         return { ok: false, rotations, reason: 'illegal move' };
       }
       cell = a.c;
@@ -576,6 +640,7 @@ export function rotatePuzzle(p: Puzzle, turns: number): Puzzle {
       }),
       start: cell(q.start),
       goal: cell(q.goal),
+      ...(q.bug ? { bug: { cell: cell(q.bug.cell), dir: rotMask(q.bug.dir, 1) } } : {}),
     };
   }
   return q;
@@ -599,6 +664,8 @@ export type Tier = {
   pivots: number;
   par: [number, number];
   fixed: number;
+  /** a Gear Bug roams this board */
+  bug?: boolean;
 };
 
 /** Difficulty ramps through the week (UTC): Mon easiest, Sun hardest. */
@@ -606,9 +673,9 @@ export const TIERS: Tier[] = [
   { name: 'Gentle', size: 5, pivots: 6, par: [3, 4], fixed: 2 }, // Mon
   { name: 'Easy', size: 5, pivots: 7, par: [4, 5], fixed: 2 }, // Tue
   { name: 'Medium', size: 6, pivots: 8, par: [4, 5], fixed: 3 }, // Wed
-  { name: 'Medium', size: 6, pivots: 8, par: [5, 6], fixed: 3 }, // Thu
+  { name: 'Medium', size: 6, pivots: 8, par: [5, 6], fixed: 3, bug: true }, // Thu: Bug Day
   { name: 'Tricky', size: 6, pivots: 9, par: [5, 7], fixed: 3 }, // Fri
-  { name: 'Hard', size: 6, pivots: 9, par: [6, 8], fixed: 4 }, // Sat
+  { name: 'Hard', size: 6, pivots: 9, par: [6, 8], fixed: 4, bug: true }, // Sat: Bug Day
   { name: 'Brutal', size: 6, pivots: 10, par: [7, 9], fixed: 4 }, // Sun
 ];
 
@@ -617,7 +684,7 @@ export type Mode = 'daily' | 'expert';
 /** Optional second puzzle each day: bigger board, deeper solutions. */
 export const EXPERT_TIER: Tier = { name: 'Expert', size: 7, pivots: 11, par: [10, 12], fixed: 4 };
 
-export type GenTuning = { iterations: number; nodeCap: number; workCap: number };
+export type GenTuning = { iterations: number; nodeCap: number; workCap: number; noBug?: boolean };
 
 const TUNING: Record<Mode, GenTuning> = {
   daily: { iterations: 220, nodeCap: 60_000, workCap: 500_000 },
@@ -661,6 +728,7 @@ type Draft = {
   locked: number;
   start: number;
   goal: number;
+  bug?: Bug;
 };
 
 type Course = { layout: Layout; pattern: Pattern; skeleton: number[]; pickStart: () => number; pickGoal: () => number };
@@ -776,7 +844,13 @@ function randomDraft(tier: Tier, course: Course, rng: () => number): Draft {
   const start = course.pickStart();
   let goal = course.pickGoal();
   for (let guard = 0; goal === start && guard < 20; guard++) goal = course.pickGoal();
-  return { pivots, rots, fixed, locked: course.skeleton.length, start, goal };
+  // only bug tiers draw extra numbers, so every other day's board is unchanged
+  const bug = tier.bug ? randomBug(size, rng) : undefined;
+  return { pivots, rots, fixed, locked: course.skeleton.length, start, goal, ...(bug ? { bug } : {}) };
+}
+
+function randomBug(size: number, rng: () => number): Bug {
+  return { cell: Math.floor(rng() * size * size), dir: DIRS[Math.floor(rng() * 4)]! };
 }
 
 function mutate(d: Draft, tier: Tier, course: Course, rng: () => number): Draft {
@@ -788,7 +862,12 @@ function mutate(d: Draft, tier: Tier, course: Course, rng: () => number): Draft 
     locked: d.locked,
     start: d.start,
     goal: d.goal,
+    ...(d.bug ? { bug: { ...d.bug } } : {}),
   };
+  if (tier.bug && rng() < 0.15) {
+    n.bug = randomBug(size, rng);
+    return n;
+  }
   const kind = rng();
   const i = Math.floor(rng() * n.pivots.length);
   if (kind < 0.35) {
@@ -821,9 +900,46 @@ function mutate(d: Draft, tier: Tier, course: Course, rng: () => number): Draft 
 function evaluate(d: Draft, tier: Tier, nodeCap: number, work?: { nodes: number }): number {
   const b = makeBoard(tier.size, d.pivots, d.fixed);
   const w = walls(b, d.rots);
-  if (reachable(tier.size, w, d.start)[d.goal]) return 0;
-  const res = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap, work);
-  return res ? res.par : -1; // -1 = unsolvable / too deep
+  const bug = d.bug ?? null;
+  if (bug && (bug.cell === d.start || bug.cell === d.goal)) return -1;
+  if (reachable(tier.size, w, d.start, bug ? bug.cell : -1)[d.goal]) return 0;
+  const res = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap, work, bug);
+  if (!res) return -1; // unsolvable / too deep
+  // a bug that doesn't change anything costs half a point, so the climb drifts
+  // towards boards where it matters without ever leaving a day empty
+  if (bug && !bugMatters(d, tier, b, res.par, nodeCap, work)) return res.par - 0.5;
+  return res.par;
+}
+
+/**
+ * A bug must change the puzzle, not just decorate it: the best route that
+ * ignores the bug has to fail (or cost more) once the bug is there.
+ */
+function bugMatters(
+  d: Draft,
+  tier: Tier,
+  b: Board,
+  par: number,
+  nodeCap: number,
+  work?: { nodes: number }
+): boolean {
+  const plain = solve(b, d.rots, d.start, d.goal, tier.par[1], nodeCap, work);
+  if (!plain) return true;
+  if (plain.par < par) return true;
+  const p: Puzzle = {
+    version: 1,
+    day: '',
+    size: tier.size,
+    pivots: d.pivots,
+    rots: d.rots,
+    fixed: d.fixed,
+    start: d.start,
+    goal: d.goal,
+    par,
+    difficulty: tier.name,
+    ...(d.bug ? { bug: d.bug } : {}),
+  };
+  return !replay(p, plain.solution).ok;
 }
 
 /**
@@ -831,17 +947,34 @@ function evaluate(d: Draft, tier: Tier, nodeCap: number, work?: { nodes: number 
  * target par (optimal rotation count), so every player gets the same board.
  */
 export function generate(day: string, mode: Mode = 'daily', tuning: Partial<GenTuning> = {}): Puzzle {
+  // Salt 0 is the day's real seed, so every day that already generates keeps
+  // its board. A seed that can't produce a board tries the next salt; a bug
+  // day that still fails falls back to a board without the bug.
+  const plans: { salt: number; noBug: boolean }[] = [];
+  for (let salt = 0; salt < 6; salt++) plans.push({ salt, noBug: !!tuning.noBug });
+  if (!tuning.noBug) for (let salt = 0; salt < 6; salt++) plans.push({ salt, noBug: true });
+  for (const plan of plans) {
+    const p = generateOnce(day, mode, { ...tuning, noBug: plan.noBug }, plan.salt);
+    if (p) return p;
+  }
+  throw new Error(`could not generate puzzle for ${day}`);
+}
+
+function generateOnce(day: string, mode: Mode, tuning: Partial<GenTuning>, salt: number): Puzzle | null {
   const t = { ...TUNING[mode], ...tuning };
   const { iterations, nodeCap } = t;
-  const tier = mode === 'expert' ? EXPERT_TIER : tierForDay(day);
-  const seed = mode === 'expert' ? `turnstill:v2:expert:${day}` : `turnstill:v2:${day}`;
+  const dayTier = mode === 'expert' ? EXPERT_TIER : tierForDay(day);
+  const tier = tuning.noBug ? { ...dayTier, bug: false } : dayTier;
+  const base = mode === 'expert' ? `turnstill:v2:expert:${day}` : `turnstill:v2:${day}`;
+  const seed = salt ? `${base}#${salt}` : base;
   const rng = mulberry32(hashString(seed));
   const course = makeCourse(tier.size, rng);
   let best: Draft | null = null;
   let bestPar = -1;
   // deterministic work budget (solver nodes) so the hardest days still generate quickly
   const work = { nodes: 0 };
-  const WORK_CAP = t.workCap;
+  // the bug multiplies the search space, so bug days get a bigger budget
+  const WORK_CAP = tier.bug && tuning.workCap === undefined ? t.workCap * 3 : t.workCap;
   const hasBudget = () => work.nodes < WORK_CAP;
   const score = (d: Draft) => evaluate(d, tier, nodeCap, work);
 
@@ -867,7 +1000,7 @@ export function generate(day: string, mode: Mode = 'daily', tuning: Partial<GenT
       bestPar = curPar;
     }
   }
-  if (!best) throw new Error(`could not generate puzzle for ${day}`);
+  if (!best) return null;
   return {
     version: 1,
     day,
@@ -877,9 +1010,10 @@ export function generate(day: string, mode: Mode = 'daily', tuning: Partial<GenT
     fixed: best.fixed,
     start: best.start,
     goal: best.goal,
-    par: bestPar,
+    par: Math.ceil(bestPar), // undo the half-point bug penalty
     difficulty: tier.name,
     theme: course.pattern,
     mode,
+    ...(best.bug ? { bug: best.bug } : {}),
   };
 }

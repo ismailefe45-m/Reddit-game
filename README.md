@@ -23,6 +23,18 @@ Difficulty ramps through the week: Monday is gentle (5×5, par 3), Sunday is bru
 (6×6, 10 hubs, par 7+). Each day's course also gets a theme (Open Field, The Spine,
 Four Rooms, Pillars, The Vault) with its own wall layout and colours.
 
+New players get a playable tutorial: four tiny boards, each of which can only be
+solved by using the mechanic it teaches (found with `scripts/find-tutorial.ts`).
+
+## Bug Days 🐞
+
+On Thursdays and Saturdays a **Gear Bug** roams the board. Every time you turn a hub
+it takes one step, turning clockwise when it meets a wall. Nobody can walk into its
+cell, and no wall can swing through it, so it jams hubs just like you do. It can crawl
+over you, though. Its route is fully deterministic, so the solver still finds the true
+par, and the generator only keeps boards where the bug actually changes the best
+route.
+
 ## Expert mode 🔥
 
 Every day there's also an **Expert** board: 7×7, 11 hubs, par 9+. It has its own
@@ -62,9 +74,11 @@ src/client/board.ts    canvas renderer + gear-chain animations
 src/client/game.tsx    expanded game view
 src/client/splash.tsx  inline feed preview
 src/client/sfx.ts      synthesised sound effects + haptics
+src/client/tutorial.tsx  playable four-lesson tutorial
 scripts/check-puzzles.ts  generate + verify N days of puzzles
 scripts/build-expert-bank.ts  build the Expert bank in parallel
 scripts/check-expert-bank.ts  verify every bank puzzle in all four rotations
+scripts/find-tutorial.ts  search the tutorial boards
 ```
 
 ## Develop
@@ -73,7 +87,7 @@ scripts/check-expert-bank.ts  verify every bank puzzle in all four rotations
 npm install
 npm run login        # devvit login
 npm run dev          # devvit playtest
-npx tsx scripts/check-puzzles.ts 30   # sanity-check upcoming puzzles
+node --experimental-strip-types scripts/check-puzzles.ts 30   # sanity-check upcoming puzzles
 node --experimental-strip-types scripts/build-expert-bank.ts 60 11   # rebuild Expert bank (~15 min)
 npm run deploy       # upload
 ```

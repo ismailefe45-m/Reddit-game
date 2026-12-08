@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   boardOf,
+  moveBug,
   rotate,
   sweptCells,
   walkPath,
   walls,
   type BankPuzzle,
+  type Bug,
   type Puzzle,
 } from '../shared/puzzle';
 import { BoardView } from './board';
@@ -17,7 +19,7 @@ type Lesson = {
   /** shown after the first jam in a lesson that teaches it */
   jamText?: string;
   done: string;
-  board: BankPuzzle;
+  board: BankPuzzle & { bug?: Bug };
 };
 
 // Boards found and verified by scripts/find-tutorial.ts: each one forces its mechanic.
@@ -52,18 +54,40 @@ const LESSONS: Lesson[] = [
     done: 'That’s everything. Reach the ★ in as few turns as you can!',
     board: { size: 3, pivots: [{ x: 2, y: 1, mask: 7 }], rots: [0], fixed: [5], start: 4, goal: 2, par: 1 },
   },
+  {
+    title: '4 · The Gear Bug 🐞',
+    text: 'On Bug Days a Gear Bug blocks its cell. Every time you turn a hub, it takes one step (turning right at walls). Turn the hub to shoo it away!',
+    done: 'It scuttled off! It also jams any wall that would swing through it.',
+    board: {
+      size: 3,
+      pivots: [{ x: 1, y: 1, mask: 7 }],
+      rots: [0],
+      fixed: [6, 18, 4],
+      start: 6,
+      goal: 2,
+      par: 1,
+      bug: { cell: 5, dir: 2 },
+    },
+  },
 ];
 
-const toPuzzle = (b: BankPuzzle): Puzzle => ({ ...b, version: 1, day: 'tutorial', difficulty: 'Tutorial' });
+const toPuzzle = (b: Lesson['board']): Puzzle => ({ ...b, version: 1, day: 'tutorial', difficulty: 'Tutorial' });
 
-type Props = { onDone: () => void };
+/** Index of the Gear Bug lesson, for players meeting their first Bug Day. */
+export const BUG_LESSON = LESSONS.length - 1;
+
+type Props = { onDone: () => void; startAt?: number };
 
 /** Three tiny playable boards, one per mechanic. */
-export const Tutorial = ({ onDone }: Props) => {
+export const Tutorial = ({ onDone, startAt = 0 }: Props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<BoardView | null>(null);
-  const stateRef = useRef<{ rots: number[]; cell: number }>({ rots: [], cell: 0 });
-  const [step, setStep] = useState(0);
+  const stateRef = useRef<{ rots: number[]; cell: number; bug: Bug | null }>({
+    rots: [],
+    cell: 0,
+    bug: null,
+  });
+  const [step, setStep] = useState(startAt);
   const [jammed, setJammed] = useState(false);
   const [cleared, setCleared] = useState(false);
 
@@ -72,7 +96,7 @@ export const Tutorial = ({ onDone }: Props) => {
 
   const load = useCallback((i: number) => {
     const p = toPuzzle(LESSONS[i]!.board);
-    stateRef.current = { rots: p.rots.slice(), cell: p.start };
+    stateRef.current = { rots: p.rots.slice(), cell: p.start, bug: p.bug ? { ...p.bug } : null };
     viewRef.current?.setPuzzle(p);
     viewRef.current?.resize();
     setJammed(false);
@@ -83,14 +107,14 @@ export const Tutorial = ({ onDone }: Props) => {
     if (!canvasRef.current) return;
     const view = new BoardView(canvasRef.current);
     viewRef.current = view;
-    load(0);
+    load(startAt);
     const onResize = () => view.resize();
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
       view.destroy();
     };
-  }, [load]);
+  }, [load, startAt]);
 
   const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     sfx.unlock();
@@ -102,7 +126,7 @@ export const Tutorial = ({ onDone }: Props) => {
     const b = boardOf(puzzle);
     if (hit.kind === 'pivot') {
       const swept = sweptCells(b, st.rots, hit.index);
-      if (swept[st.cell]) {
+      if (swept[st.cell] || (st.bug && swept[st.bug.cell])) {
         sfx.blocked();
         view.refuse(swept);
         view.ripple(e.clientX, e.clientY, 'bad');
@@ -111,14 +135,18 @@ export const Tutorial = ({ onDone }: Props) => {
       }
       const rots = st.rots.slice();
       const steps = rotate(b, rots, hit.index);
+      const bug = st.bug ? moveBug(puzzle.size, walls(b, rots), st.bug) : null;
       st.rots = rots;
-      view.animateRotation(steps, rots);
+      const delay = view.animateRotation(steps, rots, bug);
+      if (bug && st.bug && bug.cell !== st.bug.cell) sfx.bugStep(delay / 1000);
+      st.bug = bug;
       view.ripple(e.clientX, e.clientY, 'pivot');
       sfx.rotate(hit.index, steps.map((s) => s.depth));
       return;
     }
     view.ripple(e.clientX, e.clientY, 'cell');
-    const path = walkPath(puzzle.size, walls(b, st.rots), st.cell, hit.index);
+    const bugCell = st.bug ? st.bug.cell : -1;
+    const path = hit.index === bugCell ? null : walkPath(puzzle.size, walls(b, st.rots), st.cell, hit.index, bugCell);
     if (!path) {
       sfx.blocked();
       view.refuse();
@@ -151,9 +179,12 @@ export const Tutorial = ({ onDone }: Props) => {
     <div className="modal">
       <div className="card tutorial">
         <div className="dots" aria-hidden>
-          {LESSONS.map((_, i) => (
-            <span key={i} className={i === step ? 'on' : i < step ? 'past' : ''} />
-          ))}
+          {LESSONS.slice(startAt).map((_, j) => {
+            const i = j + startAt;
+            return (
+              <span key={i} className={i === step ? 'on' : i < step ? 'past' : ''} />
+            );
+          })}
         </div>
         <h2>{lesson.title}</h2>
         <p className={`lesson-text ${cleared ? 'good' : jammed && lesson.jamText ? 'bad' : ''}`}>{message}</p>

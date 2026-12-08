@@ -286,6 +286,12 @@ export const sfx = {
     buzz(perfect ? [20, 50, 20, 50, 20, 50, 120] : [20, 60, 20, 60, 80]);
   },
 
+  /** The Gear Bug scuttles one cell: three tiny chitinous clicks. */
+  bugStep(delaySec: number) {
+    for (let k = 0; k < 3; k++) tock(delaySec + k * 0.045, 0.07);
+    drop(delaySec + 0.14, bp(26), bp(30), 0.035);
+  },
+
   /** Light tick for UI buttons. */
   tap() {
     tock(0, 0.12);

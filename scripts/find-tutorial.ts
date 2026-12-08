@@ -115,7 +115,25 @@ function lessonJam(): Puzzle {
   }
 }
 
-const lessons = [lessonWalk(), lessonChain(), lessonJam()].map((p) => ({
+function lessonBug(): Puzzle {
+  for (;;) {
+    const base = randomPuzzle(3, 1, 3);
+    const p: Puzzle = { ...base, start: 6, goal: 2, bug: { cell: Math.floor(rng() * 9), dir: pick([1, 2, 4, 8]) } };
+    const bug = p.bug!;
+    if (bug.cell === p.start || bug.cell === p.goal) continue;
+    const w = walls(boardOf(p), p.rots);
+    // without the bug you could just walk there; the bug plugs the only way
+    if (!reach(p, p.rots, p.start)[p.goal]) continue;
+    if (reachable(p.size, w, p.start, bug.cell)[p.goal]) continue;
+    // one tap (that the bug doesn't jam) moves it aside and opens the way
+    if (sweptCells(boardOf(p), p.rots, 0)[bug.cell] || sweptCells(boardOf(p), p.rots, 0)[p.start]) continue;
+    const s = solve(boardOf(p), p.rots, p.start, p.goal, 3, 100_000, undefined, bug);
+    if (!s || s.par !== 1) continue;
+    return { ...p, par: 1 };
+  }
+}
+
+const lessons = [lessonWalk(), lessonChain(), lessonJam(), lessonBug()].map((p) => ({
   size: p.size,
   pivots: p.pivots,
   rots: p.rots,
@@ -123,5 +141,6 @@ const lessons = [lessonWalk(), lessonChain(), lessonJam()].map((p) => ({
   start: p.start,
   goal: p.goal,
   par: p.par,
+  ...(p.bug ? { bug: p.bug } : {}),
 }));
 console.log(JSON.stringify(lessons));

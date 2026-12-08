@@ -8,6 +8,7 @@ import {
   reachable,
   walls,
   type Board,
+  type Bug,
   type Pattern,
   type Puzzle,
   type RotationStep,
@@ -151,6 +152,9 @@ export class BoardView {
   private anims: (PivotAnim | null)[] = [];
   private glow: number[] = []; // highlight timestamps
   private walk: { path: number[]; start: number; step: number } | null = null;
+  private bug: Bug | null = null;
+  /** bug step animation: from cell → to cell, starting after the gear chain */
+  private bugAnim: { from: number; to: number; start: number; dur: number } | null = null;
   private raf = 0;
   private cs = 40; // cell size (css px)
   private ox = 0;
@@ -179,12 +183,14 @@ export class BoardView {
     this.hubColors = assignHubColors(p.pivots);
     this.anims = p.pivots.map(() => null);
     this.glow = p.pivots.map(() => 0);
-    this.setState(p.rots.slice(), p.start);
+    this.setState(p.rots.slice(), p.start, p.bug ?? null);
   }
 
-  setState(rots: number[], cell: number) {
+  setState(rots: number[], cell: number, bug: Bug | null = null) {
     this.rots = rots.slice();
     this.cell = cell;
+    this.bug = bug ? { ...bug } : null;
+    this.bugAnim = null;
     this.angle = this.rots.map((r) => r * 90);
     this.anims = this.rots.map(() => null);
     this.walk = null;
@@ -204,7 +210,11 @@ export class BoardView {
 
   get busy(): boolean {
     const now = performance.now();
-    return !!this.walk || this.anims.some((a) => a && now < a.start + a.dur);
+    return (
+      !!this.walk ||
+      this.anims.some((a) => a && now < a.start + a.dur) ||
+      (!!this.bugAnim && now < this.bugAnim.start + this.bugAnim.dur)
+    );
   }
 
   resize() {
@@ -225,18 +235,30 @@ export class BoardView {
     this.kick();
   }
 
-  /** Animate a chain rotation (logical state must already be applied via `rots`). */
-  animateRotation(steps: RotationStep[], newRots: number[]) {
+  /**
+   * Animate a chain rotation (logical state must already be applied via `rots`).
+   * If a bug is given, it scuttles to its new cell once the chain has settled.
+   * Returns the delay (ms) before the bug starts moving.
+   */
+  animateRotation(steps: RotationStep[], newRots: number[], newBug: Bug | null = null): number {
     const now = performance.now();
+    let end = now;
     for (const s of steps) {
       const from = this.currentAngle(s.pivot, now);
       const base = this.anims[s.pivot]?.to ?? this.angle[s.pivot]!;
       this.anims[s.pivot] = { from, to: base + s.dir * 90, start: now + s.depth * 110, dur: 260 };
       this.glow[s.pivot] = now + s.depth * 110;
+      end = Math.max(end, now + s.depth * 110 + 260);
+    }
+    const delay = end - now;
+    if (this.bug && newBug) {
+      this.bugAnim = { from: this.bug.cell, to: newBug.cell, start: end, dur: 220 };
+      this.bug = { ...newBug };
     }
     this.rots = newRots.slice();
     this.invalidate();
     this.kick();
+    return delay;
   }
 
   animateWalk(path: number[], onDone: () => void) {
@@ -294,7 +316,7 @@ export class BoardView {
 
   private invalidate() {
     this.wallsCache = walls(this.board, this.rots);
-    this.reachCache = reachable(this.puzzle.size, this.wallsCache, this.cell);
+    this.reachCache = reachable(this.puzzle.size, this.wallsCache, this.cell, this.bug ? this.bug.cell : -1);
   }
 
   private cellCenter(c: number) {
@@ -336,6 +358,85 @@ export class BoardView {
     return 0.8;
   }
 
+  private drawBug(now: number) {
+    const { ctx, cs } = this;
+    const bug = this.bug!;
+    let pos = this.cellCenter(bug.cell);
+    let moving = false;
+    if (this.bugAnim) {
+      const a = this.bugAnim;
+      const t = (now - a.start) / a.dur;
+      if (t >= 1) this.bugAnim = null;
+      else {
+        const f = Math.max(0, t);
+        const e = f * f * (3 - 2 * f);
+        const p0 = this.cellCenter(a.from);
+        const p1 = this.cellCenter(a.to);
+        pos = { x: p0.x + (p1.x - p0.x) * e, y: p0.y + (p1.y - p0.y) * e };
+        moving = t >= 0;
+      }
+    }
+    const ang = (DIR_ANGLE[bug.dir]! * Math.PI) / 180;
+    const r = cs * 0.17;
+    const leg = moving ? Math.sin(now / 25) * 0.5 : Math.sin(now / 400) * 0.12;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(ang);
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.1, r * 0.25, r * 1.15, r * 0.75, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // legs (3 per side), wiggling
+    ctx.strokeStyle = '#2a2418';
+    ctx.lineWidth = Math.max(1, cs * 0.025);
+    ctx.lineCap = 'round';
+    for (let k = -1; k <= 1; k++) {
+      for (const side of [-1, 1]) {
+        const w = (k % 2 === 0 ? leg : -leg) * side;
+        ctx.beginPath();
+        ctx.moveTo(k * r * 0.45, side * r * 0.5);
+        ctx.lineTo(k * r * 0.45 + (k + w) * r * 0.35, side * r * 1.15);
+        ctx.stroke();
+      }
+    }
+    // antennae
+    ctx.beginPath();
+    ctx.moveTo(r * 1.15, -r * 0.15);
+    ctx.lineTo(r * 1.6, -r * 0.55 - leg * r * 0.2);
+    ctx.moveTo(r * 1.15, r * 0.15);
+    ctx.lineTo(r * 1.6, r * 0.55 + leg * r * 0.2);
+    ctx.stroke();
+    // body: ivory shell with a seam and dark spots, so it clashes with no hub colour
+    ctx.fillStyle = '#efe6cf';
+    ctx.strokeStyle = '#2a2418';
+    ctx.lineWidth = Math.max(1, cs * 0.02);
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.1, 0, r, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.1, 0);
+    ctx.lineTo(r * 0.55, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#2a2418';
+    for (const [sx, sy] of [
+      [-0.45, -0.32],
+      [-0.45, 0.32],
+      [0.1, -0.38],
+      [0.1, 0.38],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(sx * r, sy * r, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // head
+    ctx.beginPath();
+    ctx.arc(r * 0.95, 0, r * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private kick() {
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(() => this.frame());
@@ -352,6 +453,8 @@ export class BoardView {
       this.ripples.length > 0 ||
       now - this.shakeAt < 380 ||
       !!this.flash ||
+      !!this.bugAnim ||
+      !!this.bug ||
       this.glow.some((g) => now - g < 500);
     if (animating) this.raf = requestAnimationFrame(() => this.frame());
   }
@@ -471,6 +574,9 @@ export class BoardView {
     ctx.arc(pp.x - cs * 0.07, pp.y - bob - cs * 0.04, cs * 0.035, 0, Math.PI * 2);
     ctx.arc(pp.x + cs * 0.07, pp.y - bob - cs * 0.04, cs * 0.035, 0, Math.PI * 2);
     ctx.fill();
+
+    // the Gear Bug (drawn over the player, since it may crawl across them)
+    if (this.bug) this.drawBug(now);
 
     // pivot arms first, so no arm is ever drawn over another hub
     const hubR = 0.17;

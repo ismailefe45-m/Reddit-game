@@ -8,7 +8,7 @@ import { unpackScore, type LeaderboardRow, type MyResult, type Stats } from '../
 const slot = (day: string, mode: Mode) => (mode === 'expert' ? `expert:${day}` : day);
 
 export const keys = {
-  puzzle: (day: string) => `puzzle:v2:${day}`, // v2: themed courses + sweep-blocking rule
+  puzzle: (day: string) => `puzzle:v3:${day}`, // v3: Gear Bug on Thu/Sat (other days unchanged)
   lb: (day: string, mode: Mode = 'daily') => `lb:${slot(day, mode)}`,
   parCount: (day: string, mode: Mode = 'daily') => `par:${slot(day, mode)}`,
   postDay: () => 'post-day', // hash postId -> day

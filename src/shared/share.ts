@@ -47,7 +47,7 @@ export function shareText({ puzzle, number, actions, streak }: ShareInput): stri
   const turns = chains.length;
   const theme = puzzle.theme ? ` · ${THEME_NAMES[puzzle.theme]}` : '';
   const lines = [
-    `**Turnstill #${number}** · ${puzzle.difficulty}${theme}`,
+    `**Turnstill #${number}** · ${puzzle.difficulty}${theme}${puzzle.bug ? ' · 🐞' : ''}`,
     ...(turns ? chainGrid(chains) : ['🫥']),
     `${turns} turns · par ${puzzle.par} ${stars(turns, puzzle.par)}${streak > 1 ? ` · 🔥${streak}` : ''}`,
   ];
