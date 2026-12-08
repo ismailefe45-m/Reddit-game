@@ -1,15 +1,33 @@
-# Turnstill — a daily rotating maze for Reddit
+# Turnstill
 
-Built on **Devvit Web** for Reddit's Game of the Day Hackathon.
+**A daily rotating-maze puzzle for Reddit. Turn the walls, shove the gears, reach the ★.**
 
-Every day at 00:00 UTC a new maze appears. The walls hang off spinning hubs at the
-corners of the grid. Tap a hub and its walls turn 90°. If a turning wall lands on a
-neighbour's wall, it **shoves that hub the other way**, like meshing gears, and the
-shove can ripple through the whole board.
+▶ **Play it on Reddit: [r/turnwall_game](https://www.reddit.com/r/turnwall_game)** · built
+with **Devvit Web** for Reddit's Game of the Day Hackathon
 
-Walk to the ★ using as few turns as possible. Everyone plays the same maze, every
-puzzle has a computed **par** (the true optimum, found by a BFS solver), and the
-leaderboard ranks players by turns, then time.
+![How Turnstill works: tap a hub, gears shove, don't get jammed, Bug Days](docs/how-it-works.svg)
+
+Every day a new maze appears. Its walls hang off spinning hubs at the corners of the
+grid. Tap a hub and its walls turn 90°. If a turning wall lands on a neighbour's wall,
+it **shoves that hub the other way**, like meshing gears, and the shove can ripple
+through the whole board. Walk to the ★ using as few turns as possible.
+
+### Why it's fun
+
+- **One clever idea, deep consequences.** Every tap can set off a chain reaction, so
+  the best route is never the obvious one.
+- **Fair by construction.** Everyone gets the same maze. Its **par** is the true
+  optimum, found by a BFS solver, and every submitted solution is replayed on the
+  server, so the leaderboard can't be faked.
+- **A daily ritual with variety.** Difficulty ramps from Monday to Sunday. Courses
+  rotate through five themes, a 7×7 **Expert** board runs alongside the daily one,
+  and a **Gear Bug** 🐞 crawls the board on Thursdays and Saturdays.
+- **Built for the comments.** One tap posts a spoiler-free emoji grid of your run
+  (⚙️ turn · 🔗 chain · 💥 big chain), so threads become "how did anyone hit par?"
+- **Learn by playing.** Four tiny tutorial boards, each of which can only be solved
+  with the mechanic it teaches.
+- **Feels good.** Hand-made synthesised sound (an alien Bohlen–Pierce scale, no audio
+  files), haptics, touch ripples, and a colour for every hub.
 
 ## How to play
 
@@ -46,8 +64,8 @@ repeats.
 
 ## What makes it Reddit-native
 
-- **Daily ritual**: a scheduler task posts the new puzzle at 00:05 UTC, so the subreddit
-  gets a fresh post every day.
+- **Daily ritual**: a scheduler task posts the new puzzle at 00:05 UTC and pre-builds
+  tomorrow's, so the subreddit gets a fresh post every day with no moderator work.
 - **Shared board**: one deterministic puzzle per day, so the comments become a place to
   compare routes ("I got 6, how did anyone hit 5?").
 - **Post result to comments**: a spoiler-free emoji grid (⚙️ turn · 🔗 chain · 💥 big
@@ -79,6 +97,7 @@ scripts/check-puzzles.ts  generate + verify N days of puzzles
 scripts/build-expert-bank.ts  build the Expert bank in parallel
 scripts/check-expert-bank.ts  verify every bank puzzle in all four rotations
 scripts/find-tutorial.ts  search the tutorial boards
+scripts/render-readme-art.ts  draw docs/how-it-works.svg from the real rules
 ```
 
 ## Develop

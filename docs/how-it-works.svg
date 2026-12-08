@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="292" viewBox="0 0 1024 292" font-family="ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif">
+<defs>
+  <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="292">
+    <feGaussianBlur stdDeviation="3" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <style>
+    .t { fill: #eef2fa; font-size: 19px; font-weight: 800; text-anchor: middle; }
+    .c { fill: #8a94ab; font-size: 13.5px; font-weight: 600; text-anchor: middle; }
+  </style>
+</defs>
+<rect width="1024" height="292" rx="20" fill="#0a0e17"/>
+<text x="134.0" y="34" class="t">1  Tap a hub</text>
+<text x="134.0" y="56" class="c">Its walls turn 90° clockwise.</text>
+<rect x="26.5" y="62.5" width="215.0" height="215.0" rx="19.2" fill="#0e1320"/>
+<rect x="40.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="40.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="104.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="104.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="168.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="168.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="40.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="40.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="104.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="104.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="168.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="168.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="40.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="40.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="104.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="104.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="168.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="168.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<polygon points="198.0,88.1 202.7,99.5 215.0,100.5 205.7,108.5 208.5,120.5 198.0,114.1 187.5,120.5 190.3,108.5 181.0,100.5 193.3,99.5" fill="#ffd166"/>
+<rect x="38" y="74" width="192" height="192" fill="none" stroke="#3a4560" stroke-width="9.0" stroke-linejoin="round"/>
+<line x1="102" y1="74" x2="102" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="102.0" cy="88.1" r="1.6" fill="#0e1320"/>
+<circle cx="102.0" cy="123.9" r="1.6" fill="#0e1320"/>
+<line x1="166" y1="74" x2="166" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="166.0" cy="88.1" r="1.6" fill="#0e1320"/>
+<circle cx="166.0" cy="123.9" r="1.6" fill="#0e1320"/>
+<ellipse cx="70.0" cy="248.1" rx="12.8" ry="4.5" fill="rgba(0,0,0,0.35)"/>
+<circle cx="70.0" cy="234.0" r="14.1" fill="#35d0ba"/>
+<circle cx="65.5" cy="231.4" r="2.2" fill="#0e1320"/><circle cx="74.5" cy="231.4" r="2.2" fill="#0e1320"/>
+<line x1="166" y1="138" x2="226.2" y2="138.0" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round"/>
+<line x1="166" y1="202" x2="166.0" y2="150.8" stroke="#38c8ff" stroke-width="9.6" stroke-linecap="round"/>
+<line x1="166" y1="202" x2="226.2" y2="202.0" stroke="#38c8ff" stroke-width="9.6" stroke-linecap="round"/>
+<circle cx="166" cy="138" r="26.9" fill="none" stroke="#ff5d5d" stroke-width="2.5" opacity="0.55"/>
+<circle cx="166" cy="138" r="39.7" fill="none" stroke="#ff5d5d" stroke-width="1.5" opacity="0.3"/>
+<circle cx="166" cy="138" r="10.9" fill="#fbeee9" stroke="#ff5d5d" stroke-width="3.2"/>
+<path d="M 161.1 136.4 A 5.1 5.1 0 1 1 167.6 142.9" fill="none" stroke="#ff5d5d" stroke-width="1.9"/>
+<circle cx="166" cy="202" r="10.9" fill="#fbeee9" stroke="#38c8ff" stroke-width="3.2"/>
+<path d="M 161.1 200.4 A 5.1 5.1 0 1 1 167.6 206.9" fill="none" stroke="#38c8ff" stroke-width="1.9"/>
+<text x="386.0" y="34" class="t">2  Gears shove</text>
+<text x="386.0" y="56" class="c">Walls that meet push the next hub back.</text>
+<rect x="278.5" y="62.5" width="215.0" height="215.0" rx="19.2" fill="#0e1320"/>
+<rect x="292.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="292.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="356.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="356.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="420.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="420.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="292.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="292.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="356.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="356.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="420.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="420.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="292.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="292.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="356.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="356.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="420.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="420.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<polygon points="450.0,88.1 454.7,99.5 467.0,100.5 457.7,108.5 460.5,120.5 450.0,114.1 439.5,120.5 442.3,108.5 433.0,100.5 445.3,99.5" fill="#ffd166"/>
+<polyline points="322.0,234.0 386.0,234.0 450.0,234.0 450.0,170.0 450.0,106.0" fill="none" stroke="#35d0ba" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+<rect x="290" y="74" width="192" height="192" fill="none" stroke="#3a4560" stroke-width="9.0" stroke-linejoin="round"/>
+<line x1="354" y1="74" x2="354" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="354.0" cy="88.1" r="1.6" fill="#0e1320"/>
+<circle cx="354.0" cy="123.9" r="1.6" fill="#0e1320"/>
+<line x1="418" y1="74" x2="418" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="418.0" cy="88.1" r="1.6" fill="#0e1320"/>
+<circle cx="418.0" cy="123.9" r="1.6" fill="#0e1320"/>
+<ellipse cx="322.0" cy="248.1" rx="12.8" ry="4.5" fill="rgba(0,0,0,0.35)"/>
+<circle cx="322.0" cy="234.0" r="14.1" fill="#35d0ba"/>
+<circle cx="317.5" cy="231.4" r="2.2" fill="#0e1320"/><circle cx="326.5" cy="231.4" r="2.2" fill="#0e1320"/>
+<line x1="418" y1="138" x2="418.0" y2="168.1" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<line x1="418" y1="202" x2="418.0" y2="171.9" stroke="#38c8ff" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<line x1="418" y1="202" x2="357.8" y2="202.0" stroke="#38c8ff" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<circle cx="418" cy="138" r="10.9" fill="#fbeee9" stroke="#ff5d5d" stroke-width="3.2"/>
+<path d="M 413.1 136.4 A 5.1 5.1 0 1 1 419.6 142.9" fill="none" stroke="#ff5d5d" stroke-width="1.9"/>
+<circle cx="418" cy="202" r="10.9" fill="#fbeee9" stroke="#38c8ff" stroke-width="3.2"/>
+<path d="M 413.1 200.4 A 5.1 5.1 0 1 1 419.6 206.9" fill="none" stroke="#38c8ff" stroke-width="1.9"/>
+<text x="638.0" y="34" class="t">3  Don’t get jammed</text>
+<text x="638.0" y="56" class="c">A wall can’t swing through you.</text>
+<rect x="530.5" y="62.5" width="215.0" height="215.0" rx="19.2" fill="#0e1320"/>
+<rect x="544.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="544.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="608.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="608.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="672.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="672.0" y="76.0" width="60" height="60" rx="9.0" fill="rgba(255,77,109,0.45)"/>
+<rect x="544.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="544.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="608.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="608.0" y="140.0" width="60" height="60" rx="9.0" fill="rgba(255,77,109,0.45)"/>
+<rect x="672.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="672.0" y="140.0" width="60" height="60" rx="9.0" fill="rgba(255,77,109,0.45)"/>
+<rect x="544.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="544.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="608.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="608.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="672.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="672.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<polygon points="702.0,88.1 706.7,99.5 719.0,100.5 709.7,108.5 712.5,120.5 702.0,114.1 691.5,120.5 694.3,108.5 685.0,100.5 697.3,99.5" fill="#ffd166"/>
+<rect x="542" y="74" width="192" height="192" fill="none" stroke="#3a4560" stroke-width="9.0" stroke-linejoin="round"/>
+<line x1="670" y1="138" x2="734" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="684.1" cy="138.0" r="1.6" fill="#0e1320"/>
+<circle cx="719.9" cy="138.0" r="1.6" fill="#0e1320"/>
+<ellipse cx="638.0" cy="184.1" rx="12.8" ry="4.5" fill="rgba(0,0,0,0.35)"/>
+<circle cx="638.0" cy="170.0" r="14.1" fill="#35d0ba"/>
+<circle cx="633.5" cy="167.4" r="2.2" fill="#0e1320"/><circle cx="642.5" cy="167.4" r="2.2" fill="#0e1320"/>
+<line x1="670" y1="138" x2="670.0" y2="77.8" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round"/>
+<line x1="670" y1="138" x2="730.2" y2="138.0" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round"/>
+<line x1="670" y1="138" x2="670.0" y2="198.2" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round"/>
+<circle cx="670" cy="138" r="26.9" fill="none" stroke="#ff5d5d" stroke-width="2.5" opacity="0.55"/>
+<circle cx="670" cy="138" r="39.7" fill="none" stroke="#ff5d5d" stroke-width="1.5" opacity="0.3"/>
+<circle cx="670" cy="138" r="10.9" fill="#fbeee9" stroke="#ff5d5d" stroke-width="3.2"/>
+<path d="M 665.1 136.4 A 5.1 5.1 0 1 1 671.6 142.9" fill="none" stroke="#ff5d5d" stroke-width="1.9"/>
+<text x="890.0" y="34" class="t">4  Bug Days</text>
+<text x="890.0" y="56" class="c">Every turn, the Gear Bug steps.</text>
+<rect x="782.5" y="62.5" width="215.0" height="215.0" rx="19.2" fill="#0e1320"/>
+<rect x="796.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="796.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="860.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="860.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="924.0" y="76.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="924.0" y="76.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="796.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="796.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="860.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="860.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="924.0" y="140.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="924.0" y="140.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="796.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="796.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="860.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="860.0" y="204.0" width="60" height="60" rx="9.0" fill="#1f2c44"/>
+<rect x="924.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<rect x="924.0" y="204.0" width="60" height="60" rx="9.0" fill="#161e2e"/>
+<polygon points="954.0,88.1 958.7,99.5 971.0,100.5 961.7,108.5 964.5,120.5 954.0,114.1 943.5,120.5 946.3,108.5 937.0,100.5 949.3,99.5" fill="#ffd166"/>
+<polyline points="826.0,234.0 890.0,234.0 890.0,170.0 954.0,170.0 954.0,106.0" fill="none" stroke="#35d0ba" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+<rect x="794" y="74" width="192" height="192" fill="none" stroke="#3a4560" stroke-width="9.0" stroke-linejoin="round"/>
+<line x1="794" y1="202" x2="858" y2="202" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="808.1" cy="202.0" r="1.6" fill="#0e1320"/>
+<circle cx="843.9" cy="202.0" r="1.6" fill="#0e1320"/>
+<line x1="922" y1="74" x2="922" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="922.0" cy="88.1" r="1.6" fill="#0e1320"/>
+<circle cx="922.0" cy="123.9" r="1.6" fill="#0e1320"/>
+<line x1="858" y1="138" x2="922" y2="138" stroke="#6b7690" stroke-width="7.7" stroke-linecap="square"/>
+<circle cx="872.1" cy="138.0" r="1.6" fill="#0e1320"/>
+<circle cx="907.9" cy="138.0" r="1.6" fill="#0e1320"/>
+<ellipse cx="826.0" cy="248.1" rx="12.8" ry="4.5" fill="rgba(0,0,0,0.35)"/>
+<circle cx="826.0" cy="234.0" r="14.1" fill="#35d0ba"/>
+<circle cx="821.5" cy="231.4" r="2.2" fill="#0e1320"/><circle cx="830.5" cy="231.4" r="2.2" fill="#0e1320"/>
+<g transform="translate(954.0 170.0) rotate(90)" opacity="0.28">
+    <g stroke="#2a2418" stroke-width="1.6" stroke-linecap="round"><line x1="-4.9" y1="-5.4" x2="-8.7" y2="-12.5"/><line x1="-4.9" y1="5.4" x2="-8.7" y2="12.5"/><line x1="0.0" y1="-5.4" x2="0.0" y2="-12.5"/><line x1="0.0" y1="5.4" x2="0.0" y2="12.5"/><line x1="4.9" y1="-5.4" x2="8.7" y2="-12.5"/><line x1="4.9" y1="5.4" x2="8.7" y2="12.5"/>
+      <line x1="12.5" y1="-1.6" x2="17.4" y2="-6.0"/>
+      <line x1="12.5" y1="1.6" x2="17.4" y2="6.0"/></g>
+    <ellipse cx="-1.1" cy="0" rx="10.9" ry="7.8" fill="#efe6cf" stroke="#2a2418" stroke-width="1.4"/>
+    <line x1="-12.0" y1="0" x2="6.0" y2="0" stroke="#2a2418" stroke-width="1.4"/>
+    <g fill="#2a2418"><circle cx="-4.9" cy="-3.5" r="1.4"/><circle cx="-4.9" cy="3.5" r="1.4"/><circle cx="1.1" cy="-4.1" r="1.4"/><circle cx="1.1" cy="4.1" r="1.4"/><circle cx="10.3" cy="0" r="4.1"/></g>
+  </g>
+<line x1="954.0" y1="187.9" x2="954.0" y2="216.1" stroke="#efe6cf" stroke-width="2" stroke-dasharray="3 5" opacity="0.6"/>
+<g transform="translate(954.0 234.0) rotate(90)" opacity="1">
+    <g stroke="#2a2418" stroke-width="1.6" stroke-linecap="round"><line x1="-4.9" y1="-5.4" x2="-8.7" y2="-12.5"/><line x1="-4.9" y1="5.4" x2="-8.7" y2="12.5"/><line x1="0.0" y1="-5.4" x2="0.0" y2="-12.5"/><line x1="0.0" y1="5.4" x2="0.0" y2="12.5"/><line x1="4.9" y1="-5.4" x2="8.7" y2="-12.5"/><line x1="4.9" y1="5.4" x2="8.7" y2="12.5"/>
+      <line x1="12.5" y1="-1.6" x2="17.4" y2="-6.0"/>
+      <line x1="12.5" y1="1.6" x2="17.4" y2="6.0"/></g>
+    <ellipse cx="-1.1" cy="0" rx="10.9" ry="7.8" fill="#efe6cf" stroke="#2a2418" stroke-width="1.4"/>
+    <line x1="-12.0" y1="0" x2="6.0" y2="0" stroke="#2a2418" stroke-width="1.4"/>
+    <g fill="#2a2418"><circle cx="-4.9" cy="-3.5" r="1.4"/><circle cx="-4.9" cy="3.5" r="1.4"/><circle cx="1.1" cy="-4.1" r="1.4"/><circle cx="1.1" cy="4.1" r="1.4"/><circle cx="10.3" cy="0" r="4.1"/></g>
+  </g>
+<line x1="858" y1="138" x2="918.2" y2="138.0" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<line x1="858" y1="138" x2="858.0" y2="198.2" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<line x1="858" y1="138" x2="797.8" y2="138.0" stroke="#ff5d5d" stroke-width="9.6" stroke-linecap="round" filter="url(#glow)"/>
+<circle cx="858" cy="138" r="10.9" fill="#fbeee9" stroke="#ff5d5d" stroke-width="3.2"/>
+<path d="M 853.1 136.4 A 5.1 5.1 0 1 1 859.6 142.9" fill="none" stroke="#ff5d5d" stroke-width="1.9"/>
+</svg>
