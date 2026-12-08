@@ -21,10 +21,11 @@ import { THEME_NAMES, type Mode } from '../shared/puzzle';
 import { chainGrid, chainLengths, sharePlain, stars } from '../shared/share';
 import { BoardView } from './board';
 import { sfx } from './sfx';
+import { Tutorial } from './tutorial';
 
 type Snapshot = { rots: number[]; cell: number; actions: Action[]; rotations: number };
 
-const TUTORIAL_KEY = 'turnstill:tutorial-seen';
+const TUTORIAL_KEY = 'turnstill:tutorial-v2'; // v2: playable lessons
 
 function safeGet(k: string): string | null {
   try {
@@ -282,7 +283,7 @@ export const App = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = stateRef.current;
-      if (!st || !puzzle) return;
+      if (!st || !puzzle || showTutorial) return;
       const map: Record<string, number> = {
         ArrowUp: DIRS[0],
         ArrowRight: DIRS[1],
@@ -298,12 +299,14 @@ export const App = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [puzzle, moveTo, undo]);
+  }, [puzzle, moveTo, undo, showTutorial]);
 
   const closeTutorial = () => {
     setShowTutorial(false);
     safeSet(TUTORIAL_KEY, '1');
     viewRef.current?.stopTutorialPulse();
+    // time spent in the tutorial shouldn't count against the leaderboard time
+    if (stateRef.current && stateRef.current.actions.length === 0) startTimeRef.current = Date.now();
   };
 
   const toggleMute = () => {
@@ -443,36 +446,7 @@ export const App = () => {
         </div>
       )}
 
-      {showTutorial && (
-        <div className="modal" onClick={closeTutorial}>
-          <div className="card" onClick={(e) => e.stopPropagation()}>
-            <h2>How to play</h2>
-            <ol>
-              <li>
-                <b>Tap a corner hub</b> to turn its walls 90° clockwise.
-              </li>
-              <li>
-                If a turned wall lands on a <b>neighbour's wall</b>, it shoves that hub the
-                <b> other way</b> — and the shove can chain!
-              </li>
-              <li>
-                <b>Tap a lit cell</b> to walk there. Walking is free.
-              </li>
-              <li>
-                A wall <b>can't swing through you</b> — if you stand in its path, the hub jams.
-              </li>
-              <li>
-                Reach the <span className="gold">★</span> in as few turns as possible. Match par
-                for ⭐⭐⭐.
-              </li>
-            </ol>
-            <p className="muted">New maze every day at 00:00 UTC. Mondays are gentle, Sundays are brutal.</p>
-            <button className="btn primary" onClick={closeTutorial}>
-              Let's go
-            </button>
-          </div>
-        </div>
-      )}
+      {showTutorial && <Tutorial onDone={closeTutorial} />}
 
       {(result || submitting) && (
         <div className="modal">
