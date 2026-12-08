@@ -1,6 +1,9 @@
 import {
   DIRS,
   boardOf,
+  dirDelta,
+  opposite,
+  rotMask,
   edgeEnds,
   reachable,
   walls,
@@ -282,6 +285,27 @@ export class BoardView {
     return a.from + (a.to - a.from) * easeOutBack(t);
   }
 
+  /**
+   * Drawn length (in cells) of pivot i's base arm `d`, judged on the logical
+   * state. Two arms sharing one edge each draw half of it, so they meet in the
+   * middle instead of running into each other's hub; an arm pointing at a
+   * neighbouring hub stops at its rim.
+   */
+  private armLength(i: number, d: number): number {
+    const { size } = this.puzzle;
+    const p = this.puzzle.pivots[i]!;
+    const dir = rotMask(d, this.rots[i] ?? 0);
+    const [dx, dy] = dirDelta(dir);
+    const nx = p.x + dx;
+    const ny = p.y + dy;
+    if (nx <= 0 || ny <= 0 || nx >= size || ny >= size) return 0.94;
+    const j = this.board.pivotAt[ny * (size + 1) + nx]!;
+    if (j < 0) return 0.94;
+    const q = this.puzzle.pivots[j]!;
+    if (rotMask(q.mask, this.rots[j] ?? 0) & opposite(dir)) return 0.47;
+    return 0.8;
+  }
+
   private kick() {
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(() => this.frame());
@@ -406,36 +430,42 @@ export class BoardView {
     ctx.arc(pp.x + cs * 0.07, pp.y - bob - cs * 0.04, cs * 0.035, 0, Math.PI * 2);
     ctx.fill();
 
-    // pivots
+    // pivot arms first, so no arm is ever drawn over another hub
+    const hubR = 0.17;
+    const angles = puzzle.pivots.map((_, i) => this.currentAngle(i, now));
     puzzle.pivots.forEach((p, i) => {
-      const cx = ox + p.x * cs;
-      const cy = oy + p.y * cs;
-      const ang = this.currentAngle(i, now);
       const glowT = now - this.glow[i]!;
       const hot = glowT >= 0 && glowT < 500;
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate((ang * Math.PI) / 180);
+      ctx.translate(ox + p.x * cs, oy + p.y * cs);
+      ctx.rotate((angles[i]! * Math.PI) / 180);
       ctx.strokeStyle = hot ? COLORS.armChain : COLORS.arm;
       ctx.lineWidth = cs * 0.15;
       ctx.lineCap = 'round';
       for (const d of DIRS) {
         if (!(p.mask & d)) continue;
         const a = (DIR_ANGLE[d]! * Math.PI) / 180;
+        const len = this.armLength(i, d) * cs;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(a) * cs * 0.94, Math.sin(a) * cs * 0.94);
+        ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
         ctx.stroke();
       }
       ctx.restore();
-      // hub
+    });
+
+    // hubs on top
+    puzzle.pivots.forEach((p, i) => {
+      const cx = ox + p.x * cs;
+      const cy = oy + p.y * cs;
+      const glowT = now - this.glow[i]!;
       const press = glowT >= 0 && glowT < 220 ? 0.78 + 0.22 * easeOutBack(glowT / 220) : 1;
       const pulse = (this.tutorialPulse ? 1 + 0.12 * Math.sin(now / 250 + i) : 1) * press;
       ctx.fillStyle = COLORS.hub;
       ctx.strokeStyle = COLORS.hubRing;
       ctx.lineWidth = cs * 0.05;
       ctx.beginPath();
-      ctx.arc(cx, cy, cs * 0.17 * pulse, 0, Math.PI * 2);
+      ctx.arc(cx, cy, cs * hubR * pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // rotate glyph
