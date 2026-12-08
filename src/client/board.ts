@@ -298,7 +298,10 @@ export class BoardView {
     const { size } = this.puzzle;
     const lx = Math.round(gx);
     const ly = Math.round(gy);
-    if (Math.hypot(gx - lx, gy - ly) < 0.36 && lx > 0 && ly > 0 && lx < size && ly < size) {
+    // Hubs get a finger-sized target (≥24px radius, ~48px across) on small
+    // screens, capped so the middle of every cell stays tappable for walking.
+    const hubR = Math.min(0.46, Math.max(0.36, 24 / this.cs));
+    if (Math.hypot(gx - lx, gy - ly) < hubR && lx > 0 && ly > 0 && lx < size && ly < size) {
       const idx = this.board.pivotAt[ly * (size + 1) + lx]!;
       if (idx >= 0) return { kind: 'pivot', index: idx };
     }
