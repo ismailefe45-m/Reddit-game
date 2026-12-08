@@ -98,6 +98,34 @@ export const PALETTES: Record<Pattern, Palette> = {
   },
 };
 
+/**
+ * One colour per hub so you can tell whose arm is whose. Picked to stay clear
+ * of the player (teal / orange / gold) and the gold goal star on every theme.
+ */
+const HUB_COLORS = ['#ff5d5d', '#b8e04a', '#38c8ff', '#c46bff', '#ff8a2a', '#6d7dff', '#ff5fb4'];
+
+/** Greedy colouring: hubs one lattice step apart never share a colour. */
+function assignHubColors(pivots: Puzzle['pivots']): string[] {
+  const out: number[] = [];
+  pivots.forEach((p, i) => {
+    const taken = new Set<number>();
+    pivots.forEach((q, j) => {
+      if (j < i && Math.abs(p.x - q.x) + Math.abs(p.y - q.y) === 1) taken.add(out[j]!);
+    });
+    let c = (i * 3) % HUB_COLORS.length; // spread colours out, not just in order
+    while (taken.has(c)) c = (c + 1) % HUB_COLORS.length;
+    out.push(c);
+  });
+  return out.map((c) => HUB_COLORS[c]!);
+}
+
+/** Mix a #rrggbb colour towards white. */
+function lighten(hex: string, t: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (v: number) => Math.round(v + (255 - v) * t);
+  return `rgb(${mix((n >> 16) & 255)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+}
+
 type Ripple = { x: number; y: number; start: number; color: string; big: boolean };
 
 const DIR_ANGLE: Record<number, number> = { 1: -90, 2: 0, 4: 90, 8: 180 };
@@ -133,6 +161,7 @@ export class BoardView {
   private won = false;
   private tutorialPulse = true;
   private colors: Palette = BASE_PALETTE;
+  private hubColors: string[] = [];
   private ripples: Ripple[] = [];
   private shakeAt = -1e9;
   private flash: { cells: Uint8Array; start: number } | null = null;
@@ -147,6 +176,7 @@ export class BoardView {
     this.puzzle = p;
     this.board = boardOf(p);
     this.colors = PALETTES[p.theme ?? 'open'];
+    this.hubColors = assignHubColors(p.pivots);
     this.anims = p.pivots.map(() => null);
     this.glow = p.pivots.map(() => 0);
     this.setState(p.rots.slice(), p.start);
@@ -387,8 +417,10 @@ export class BoardView {
     ctx.strokeStyle = COLORS.border;
     ctx.lineWidth = cs * 0.14;
     ctx.strokeRect(ox, oy, cs * size, cs * size);
+    // fixed walls: grey, square-ended and bolted down, so they never read as hub arms
+    ctx.lineCap = 'square';
     ctx.strokeStyle = COLORS.fixed;
-    ctx.lineWidth = cs * 0.13;
+    ctx.lineWidth = cs * 0.12;
     for (const e of puzzle.fixed) {
       const [x1, y1, x2, y2] = edgeEnds(size, e);
       ctx.beginPath();
@@ -396,6 +428,16 @@ export class BoardView {
       ctx.lineTo(ox + x2 * cs, oy + y2 * cs);
       ctx.stroke();
     }
+    ctx.fillStyle = COLORS.bg;
+    for (const e of puzzle.fixed) {
+      const [x1, y1, x2, y2] = edgeEnds(size, e);
+      for (const f of [0.22, 0.78]) {
+        ctx.beginPath();
+        ctx.arc(ox + (x1 + (x2 - x1) * f) * cs, oy + (y1 + (y2 - y1) * f) * cs, cs * 0.025, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.lineCap = 'round';
 
     // player
     let pp: { x: number; y: number };
@@ -439,7 +481,12 @@ export class BoardView {
       ctx.save();
       ctx.translate(ox + p.x * cs, oy + p.y * cs);
       ctx.rotate((angles[i]! * Math.PI) / 180);
-      ctx.strokeStyle = hot ? COLORS.armChain : COLORS.arm;
+      const color = this.hubColors[i] ?? COLORS.arm;
+      ctx.strokeStyle = hot ? lighten(color, 0.45) : color;
+      if (hot) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = cs * 0.35;
+      }
       ctx.lineWidth = cs * 0.15;
       ctx.lineCap = 'round';
       for (const d of DIRS) {
@@ -461,15 +508,16 @@ export class BoardView {
       const glowT = now - this.glow[i]!;
       const press = glowT >= 0 && glowT < 220 ? 0.78 + 0.22 * easeOutBack(glowT / 220) : 1;
       const pulse = (this.tutorialPulse ? 1 + 0.12 * Math.sin(now / 250 + i) : 1) * press;
-      ctx.fillStyle = COLORS.hub;
-      ctx.strokeStyle = COLORS.hubRing;
+      const ring = this.hubColors[i] ?? COLORS.hubRing;
+      ctx.fillStyle = lighten(ring, 0.82);
+      ctx.strokeStyle = ring;
       ctx.lineWidth = cs * 0.05;
       ctx.beginPath();
       ctx.arc(cx, cy, cs * hubR * pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // rotate glyph
-      ctx.strokeStyle = COLORS.hubRing;
+      ctx.strokeStyle = ring;
       ctx.lineWidth = cs * 0.03;
       ctx.beginPath();
       ctx.arc(cx, cy, cs * 0.08, -Math.PI * 0.9, Math.PI * 0.4);
