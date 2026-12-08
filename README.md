@@ -97,7 +97,7 @@ scripts/check-puzzles.ts  generate + verify N days of puzzles
 scripts/build-expert-bank.ts  build the Expert bank in parallel
 scripts/check-expert-bank.ts  verify every bank puzzle in all four rotations
 scripts/find-tutorial.ts  search the tutorial boards
-scripts/render-readme-art.ts  draw docs/how-it-works.svg from the real rules
+scripts/render-readme-art.ts  draw docs/how-it-works.svg from the real rules (PNG: rsvg-convert -w 2048)
 ```
 
 ## Develop
